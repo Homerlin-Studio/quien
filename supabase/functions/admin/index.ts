@@ -3,6 +3,7 @@ import { admin, caller, json, preflight } from '../_shared/util.ts';
 import { emit, issueInvoice, type InvoicingCfg } from '../_shared/invoicing.ts';
 import { getSetting } from '../_shared/util.ts';
 import { layout, sendMail } from '../_shared/mail.ts';
+import { removeFromNewsletter } from '../_shared/acumba.ts';
 
 Deno.serve(async (req) => {
   const pre = preflight(req); if (pre) return pre;
@@ -17,9 +18,10 @@ Deno.serve(async (req) => {
     switch (body.action) {
       case 'delete_user': {
         if (body.id === user.id) return json({ error: 'no_puedes_borrarte' }, 400);
-        const { data: p } = await db.from('profiles').select('email').eq('id', body.id).single();
+        const { data: p } = await db.from('profiles').select('email, newsletter_list').eq('id', body.id).single();
         if (!p || p.email.toLowerCase() !== String(body.confirm || '').trim().toLowerCase()) return json({ error: 'confirmacion' }, 400);
         // Los pedidos se conservan (obligación fiscal); quedan sin usuario pero con email y datos de facturación.
+        await removeFromNewsletter(db, p.email, p.newsletter_list);
         const { error } = await db.auth.admin.deleteUser(body.id);
         if (error) throw error;
         console.log('usuario borrado', p.email, 'por', me.email);

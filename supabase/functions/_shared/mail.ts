@@ -5,7 +5,7 @@ import type { SupabaseClient } from 'npm:@supabase/supabase-js@2';
 import nodemailer from 'npm:nodemailer@6';
 import { env, esc, secret, SITE } from './util.ts';
 
-const FROM = () => env('MAIL_FROM', '¿Quién lo sabe? <hola@tvshow.es>');
+const FROM = () => env('MAIL_FROM', '¿Quién lo sabe? <info@tvshow.es>');
 const REPLY_TO = () => env('MAIL_REPLY_TO', 'info@homerlin.com');
 
 async function viaSmtp(db: SupabaseClient, to: string, subject: string, html: string): Promise<boolean | null> {

@@ -4,6 +4,7 @@ import type { SupabaseClient } from 'npm:@supabase/supabase-js@2';
 import { issueInvoice } from './invoicing.ts';
 import { button, layout, sendMail } from './mail.ts';
 import { esc, getSetting, SITE } from './util.ts';
+import { syncNewsletter } from './acumba.ts';
 
 export async function fulfill(db: SupabaseClient, orderId: string, providerRef: string | null, paidCents: number | null) {
   const { data: order, error } = await db.from('orders').select('*').eq('id', orderId).maybeSingle();
@@ -30,6 +31,8 @@ export async function fulfill(db: SupabaseClient, orderId: string, providerRef: 
   try { await issueInvoice(db, order.id); } catch (e) { console.error('factura', order.id, e); }
   // Correos: se marcan al enviarse, así que si fallan los reintenta la revisión periódica (y nunca se duplican).
   await purchaseMails(db, orderId);
+  // Pasa al comprador de la lista de registrados a la de compradores (si falla, lo hace la revisión horaria).
+  if (order.user_id) await syncNewsletter(db, { user: order.user_id }).catch((e) => console.error('newsletter', e));
   return order;
 }
 

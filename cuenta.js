@@ -71,10 +71,12 @@
       (pairCode ? '<div class="msg info">📺 Entra con tu cuenta para activar la tele.</div>' : '') +
       '<div class="card"><h1>Entra o crea tu cuenta</h1><p class="muted">Sin contraseñas: te enviamos un código a tu email cada vez que entras en un aparato nuevo.</p>' +
       '<form id="f1"><div class="f"><label for="em">Tu email</label><input id="em" type="email" autocomplete="email" inputmode="email" required placeholder="tu@email.com" value="' + esc(email || '') + '"></div>' +
+      '<label class="check"><input type="checkbox" id="mk1"> <span class="muted">Quiero recibir novedades, retos nuevos y ofertas de tvshow.es por email (opcional; puedes darte de baja cuando quieras).</span></label>' +
       '<div id="m1"></div><button class="btn full">Enviarme el código</button></form></div>';
     $('#f1').onsubmit = async function (e) {
       e.preventDefault();
       var em = $('#em').value.trim().toLowerCase(), b = e.submitter || this.querySelector('button');
+      try { if ($('#mk1').checked) localStorage.setItem('tvs-mkt', '1'); else localStorage.removeItem('tvs-mkt'); } catch (x) {}
       busy(b, true); msg($('#m1'), '');
       var r = await sendCode(em);
       busy(b, false);
@@ -86,7 +88,7 @@
     main.innerHTML = '<div class="card center"><div class="big-ico">📬</div><h2>Mira tu correo</h2><p class="muted">Te hemos enviado un código a <b>' + esc(email) + '</b>.</p>' +
       '<form id="f2"><div class="f"><input id="cd" class="code-in" inputmode="numeric" autocomplete="one-time-code" maxlength="10" required placeholder="······"></div>' +
       '<div id="m2"></div><button class="btn full">Entrar</button></form>' +
-      '<div class="msg info" style="text-align:left;margin-top:16px">📭 <b>¿No te llega?</b> Puede tardar un par de minutos. Mira en <b>Spam</b>, <b>Correo no deseado</b> o <b>Promociones</b>, y busca un correo de <b>hola@tvshow.es</b>.</div>' +
+      '<div class="msg info" style="text-align:left;margin-top:16px">📭 <b>¿No te llega?</b> Puede tardar un par de minutos. Mira en <b>Spam</b>, <b>Correo no deseado</b> o <b>Promociones</b>, y busca un correo de <b>info@tvshow.es</b>.</div>' +
       '<p class="small"><button class="btn ghost sm" id="again" disabled>Reenviar código</button></p><p class="small"><button class="link" id="back">Cambiar de email</button></p></div>';
     $('#cd').focus();
     $('#back').onclick = function () { clearInterval(tick); loginView(email); };
@@ -120,6 +122,8 @@
     if (!s.data.session) return loginView();
     try { acc = await rpc('my_account'); acc.invoices = await rpc('my_invoices').catch(function () { return []; }); } catch (e) { if (/sin_sesion|JWT/i.test(e.message)) { await sb.auth.signOut(); return loginView(); } main.innerHTML = '<div class="msg err">' + errText(e) + '</div>'; return; }
     who.textContent = acc.profile.email; logoutBtn.classList.remove('hidden');
+    // Si al registrarse marcó «Quiero recibir novedades», se guarda ahora que ya tiene sesión.
+    try { if (localStorage.getItem('tvs-mkt') === '1') { localStorage.removeItem('tvs-mkt'); if (!acc.profile.marketing_ok) { await rpc('set_marketing', { p_ok: true }); acc.profile.marketing_ok = true; } } } catch (x) {}
     if (payRet === 'ok' && !(acc.license && acc.license.active)) return waitPayment();
     if (paypalTok) return capturePaypal();
     if (payRet === 'cancelado') { flash = '<div class="msg info">Has cancelado el pago. Puedes intentarlo de nuevo cuando quieras.</div>'; payRet = null; }
@@ -163,7 +167,10 @@
             return i.status === 'emitida' ? '<button class="btn ghost sm" data-pdf="' + i.id + '">' + (i.kind === 'rectificativa' ? 'Rectificativa ' : 'Factura ') + esc(i.number || '') + ' ⬇</button>' : '<span class="small muted">' + (i.kind === 'rectificativa' ? 'rectificativa' : 'factura') + ' en preparación</span>';
           }).join(' ') : '<span class="small muted">factura en preparación</span>') + '</span></li>';
       }).join('') + '</ul></div>' : '') +
-      billingCard(true);
+      newsCard() + billingCard(true);
+  }
+  function newsCard() {
+    return '<div class="card"><h3>📬 Novedades por email</h3><label class="check"><input type="checkbox" id="mkt2"' + (acc.profile.marketing_ok ? ' checked' : '') + '> <span>Quiero recibir novedades, retos nuevos y ofertas de tvshow.es.</span></label><div id="mn" class="small muted"></div></div>';
   }
 
   function priceInfo() {
@@ -267,6 +274,14 @@
   // ------------------------------------------------------------ acciones
   function bind() {
     bindBilling();
+    ['mkt', 'mkt2'].forEach(function (id) {
+      var c = $('#' + id); if (!c) return;
+      c.onchange = async function () {
+        var n = $('#mn');
+        try { await rpc('set_marketing', { p_ok: c.checked }); acc.profile.marketing_ok = c.checked; if (n) n.textContent = c.checked ? '¡Hecho! Te avisaremos de las novedades.' : 'Hecho: ya no te enviaremos novedades.'; }
+        catch (e) { c.checked = !c.checked; if (n) n.textContent = errText(e); }
+      };
+    });
     var ap = $('#approve'); if (ap) ap.onclick = function () { approve(pairCode, ap); };
     var fp = $('#fp'); if (fp) fp.onsubmit = function (e) { e.preventDefault(); approve($('#pc').value, fp.querySelector('button')); };
     var tc = $('#typeCode'); if (tc) tc.onclick = function () { askPair = true; pairCode = ''; render(); window.scrollTo(0, 0); var i = $('#pc'); if (i) i.focus(); };

@@ -4,6 +4,7 @@
 import { admin, getSetting, json, secret } from '../_shared/util.ts';
 import { layout, sendMail } from '../_shared/mail.ts';
 import { reconcile } from '../_shared/reconcile.ts';
+import { syncNewsletter } from '../_shared/acumba.ts';
 
 Deno.serve(async (req) => {
   const db = admin();
@@ -13,6 +14,7 @@ Deno.serve(async (req) => {
   await db.from('otp_requests').delete().lt('at', new Date(Date.now() - 2 * 86400e3).toISOString());
 
   const rec = await reconcile(db);
+  const nl = await syncNewsletter(db, { limit: 200 });
   const { data: u, error } = await db.rpc('_usage');
   if (error) return json({ error: error.message }, 500);
   // Los límites de Resend solo cuentan lo que sale por Resend (no lo enviado por SMTP propio).
@@ -33,6 +35,7 @@ Deno.serve(async (req) => {
   if (fails) warn.push(`${fails} factura(s) fallan tras 5 intentos. Revísalas en el panel (Facturas).`);
   const { count: rejected } = await db.from('invoices').select('id', { count: 'exact', head: true }).in('aeat_status', ['rechazada', 'aceptada_con_errores']).is('superseded_by', null);
   if (rejected) warn.push(`${rejected} factura(s) rechazadas o con errores en Hacienda: corrige los datos y reemítelas en el panel (Facturas).`);
+  if (nl.errores.length) warn.push('Listas de Acumbamail: ' + nl.errores.slice(0, 3).join(' · '));
   if (rec.errores.length) warn.push('Reconciliación: ' + rec.errores.slice(0, 5).join(' · '));
   if (!(await secret('RESEND_API_KEY', db))) warn.push('Falta RESEND_API_KEY: no se envían correos.');
 
@@ -48,5 +51,5 @@ Deno.serve(async (req) => {
       if (sent) await db.from('alerts_sent').upsert({ key, sent_at: new Date().toISOString() });
     }
   }
-  return json({ ok: true, usage: u, reconcile: rec, warn, sent });
+  return json({ ok: true, usage: u, reconcile: rec, newsletter: nl, warn, sent });
 });
