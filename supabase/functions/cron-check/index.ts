@@ -14,7 +14,7 @@ Deno.serve(async (req) => {
   await db.from('otp_requests').delete().lt('at', new Date(Date.now() - 2 * 86400e3).toISOString());
 
   const rec = await reconcile(db);
-  const nl = await syncNewsletter(db, { limit: 200 });
+  const nl = await syncNewsletter(db, { limit: 200, create: true });
   const { data: u, error } = await db.rpc('_usage');
   if (error) return json({ error: error.message }, 500);
   // Los límites de Resend solo cuentan lo que sale por Resend (no lo enviado por SMTP propio).
