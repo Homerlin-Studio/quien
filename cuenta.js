@@ -169,8 +169,10 @@
       }).join('') + '</ul></div>' : '') +
       newsCard() + billingCard(true);
   }
+  // Los compradores reciben novedades salvo que se hayan opuesto; el resto, solo si lo han pedido.
+  function newsOn() { var p = acc.profile, L = acc.license; return !!(p.marketing_ok || (L && L.active && (L.source === 'stripe' || L.source === 'paypal') && !p.marketing_no)); }
   function newsCard() {
-    return '<div class="card"><h3>📬 Novedades por email</h3><label class="check"><input type="checkbox" id="mkt2"' + (acc.profile.marketing_ok ? ' checked' : '') + '> <span>Quiero recibir novedades, retos nuevos y ofertas de tvshow.es.</span></label><div id="mn" class="small muted"></div></div>';
+    return '<div class="card"><h3>📬 Novedades por email</h3><label class="check"><input type="checkbox" id="mkt2"' + (newsOn() ? ' checked' : '') + '> <span>Quiero recibir novedades, retos nuevos y ofertas de tvshow.es.</span></label><div id="mn" class="small muted"></div></div>';
   }
 
   function priceInfo() {
@@ -188,7 +190,7 @@
       '<ul class="steps" style="margin-top:12px"><li>Hasta 8 concursantes con su móvil, sin descargas.</li><li>Miles de preguntas en tres niveles a la vez y retos de voz, movimiento y cámara.</li><li>Sin suscripción: pagas una vez y es tuyo.</li></ul></div>' +
       '<div class="card"><h3>Datos para la factura</h3><p class="small muted">Los necesitamos para emitir tu factura.</p>' + billingForm() +
       '<label class="check"><input type="checkbox" id="terms"> <span>Acepto las <a href="legal.html#condiciones" target="_blank">condiciones de venta</a> y la <a href="legal.html#privacidad" target="_blank">política de privacidad</a>, y pido que la licencia se active de inmediato, sabiendo que al hacerlo pierdo el derecho de desistimiento.</span></label>' +
-      '<label class="check"><input type="checkbox" id="mkt"' + (acc.profile.marketing_ok ? ' checked' : '') + '> <span class="muted">Quiero recibir novedades y nuevas preguntas (opcional).</span></label>' +
+      (acc.profile.marketing_ok ? '' : '<label class="check"><input type="checkbox" id="nomkt"' + (acc.profile.marketing_no ? ' checked' : '') + '> <span class="muted">No quiero recibir por email novedades, retos nuevos ni ofertas de tvshow.es.</span></label>') +
       '<div id="mb"></div>' +
       (open ? '<div style="display:grid;gap:12px">' +
         (shop.stripe !== false ? '<button class="btn full gold" data-pay="stripe">💳 Pagar ' + money(pi.cur, P.currency) + ' con tarjeta o Google Pay</button>' : '') +
@@ -274,11 +276,11 @@
   // ------------------------------------------------------------ acciones
   function bind() {
     bindBilling();
-    ['mkt', 'mkt2'].forEach(function (id) {
+    ['mkt2'].forEach(function (id) {
       var c = $('#' + id); if (!c) return;
       c.onchange = async function () {
         var n = $('#mn');
-        try { await rpc('set_marketing', { p_ok: c.checked }); acc.profile.marketing_ok = c.checked; if (n) n.textContent = c.checked ? '¡Hecho! Te avisaremos de las novedades.' : 'Hecho: ya no te enviaremos novedades.'; }
+        try { await rpc('set_marketing', { p_ok: c.checked }); acc.profile.marketing_ok = c.checked; acc.profile.marketing_no = !c.checked; if (n) n.textContent = c.checked ? '¡Hecho! Te avisaremos de las novedades.' : 'Hecho: ya no te enviaremos novedades.'; }
         catch (e) { c.checked = !c.checked; if (n) n.textContent = errText(e); }
       };
     });
@@ -344,7 +346,9 @@
     var b = readBilling(), m = $('#mb');
     if (checkBilling(b).length) return msg(m, 'Revisa los datos de facturación marcados en rojo.');
     if (!$('#terms').checked) return msg(m, 'Para continuar, acepta las condiciones de venta.');
-    b.terms = true; b.marketing_ok = $('#mkt').checked;
+    b.terms = true;
+    // Comprador: recibirá novedades salvo que marque «No quiero» (null = sin oponerse, sin pedirlo expresamente).
+    var nm = $('#nomkt'); if (nm && nm.checked !== !!acc.profile.marketing_no) { try { await rpc('set_marketing', { p_ok: nm.checked ? false : null }); acc.profile.marketing_no = nm.checked; } catch (x) {} }
     busy(btn, true); msg(m, '');
     try {
       await rpc('save_billing', { p: b });
