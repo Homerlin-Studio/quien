@@ -48,7 +48,7 @@ Supabase → *Edge Functions → Secrets → Add new secret*:
 | `FACTURANTIA_TOKEN` | Facturantia → Cuenta → Permitir conexión vía API |
 | `FACTURANTIA_EMPRESA` | el nombre exacto de la empresa en Facturantia |
 | `RESEND_API_KEY` | resend.com → API Keys |
-| `MAIL_FROM` | `¿Quién lo sabe? <hola@tvshow.es>` |
+| `MAIL_FROM` | `¿Quién lo sabe? <info@tvshow.es>` |
 
 ## 4. Resend (correos)
 Añade el dominio `tvshow.es` en Resend y crea en tu DNS los registros que te indique. No hace falta SMTP en Supabase:
