@@ -15,6 +15,12 @@ Deno.serve(async (req) => {
   const rec = await reconcile(db);
   const { data: u, error } = await db.rpc('_usage');
   if (error) return json({ error: error.message }, 500);
+  // Los límites de Resend solo cuentan lo que sale por Resend (no lo enviado por SMTP propio).
+  const day0 = new Date(); day0.setUTCHours(0, 0, 0, 0);
+  const month0 = new Date(Date.UTC(day0.getUTCFullYear(), day0.getUTCMonth(), 1));
+  const viaResend = async (from: Date) => (await db.from('email_log').select('id', { count: 'exact', head: true }).gte('created_at', from.toISOString()).or('via.is.null,via.eq.resend')).count ?? 0;
+  u.emails_today = await viaResend(day0);
+  u.emails_month = await viaResend(month0);
   const warn: string[] = [];
   const pct = (a: number, b: number) => Math.round((100 * a) / b);
   if (u.db_bytes > 0.8 * u.db_limit_bytes) warn.push(`Base de datos al ${pct(u.db_bytes, u.db_limit_bytes)} % (${(u.db_bytes / 1048576).toFixed(0)} de 500 MB).`);
