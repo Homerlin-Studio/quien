@@ -111,7 +111,7 @@
     $('#view').innerHTML = '<div class="kpis">' +
       kpi(s.users, 'usuarios registrados') + kpi(s.licenses, 'licencias activas') + kpi(s.licenses_paid, 'compradas') + kpi(s.licenses_code, 'por código') +
       kpi(money(s.revenue_cents), 'ingresos totales (' + s.orders_paid + ' pedidos)') + kpi(money(s.revenue_30d_cents), 'ingresos últimos 30 días') +
-      kpi(s.codes_free, 'códigos sin usar') + kpi(s.screens_24h, 'pantallas jugando (24 h)') +
+      kpi(s.codes_free, 'códigos libres') + kpi(s.codes_sent || 0, 'códigos enviados') + kpi(s.screens_24h, 'pantallas jugando (24 h)') +
       kpi(s.invoice_errors, 'pedidos sin factura', s.invoice_errors > 0) + kpi(s.suspicious, 'cuentas con muchas pantallas', s.suspicious > 0) + '</div>' +
       (s.invoice_errors ? '<div class="msg err">Hay ' + s.invoice_errors + ' pedido(s) pagados sin factura. <button class="link" id="goInv">Revisarlos</button></div>' : '') +
       (s.suspicious ? '<div class="msg info">Hay ' + s.suspicious + ' cuenta(s) que han activado muchas pantallas este mes (posible cuenta compartida). <button class="link" id="goSus">Verlas</button></div>' : '') +
@@ -347,8 +347,8 @@
   async function viewCodes() {
     $('#view').innerHTML = '<div class="card hl"><h3>🎁 Generar códigos de licencia</h3><p class="small muted">Cada código activa una licencia de por vida sin pagar, una sola vez. Úsalos para regalar o para vender fuera de la web (por ejemplo, en una tienda).</p>' +
       '<form id="fg" class="row"><div style="width:120px"><label>Cuántos</label><input id="gn" type="number" min="1" max="500" value="10"></div><div style="flex:1;min-width:160px"><label>Lote (para agruparlos)</label><input id="gb" placeholder="Navidad 2026"></div><div style="flex:2;min-width:200px"><label>Nota</label><input id="gnote" placeholder="Para quién o dónde se venden"></div><button class="btn gold" style="align-self:flex-end">Generar</button></form><div id="gout"></div></div>' +
-      '<div class="card"><div class="tools"><input id="cs" type="search" placeholder="Buscar código, lote, nota o email de quien lo usó" value="' + esc(codesSearch) + '">' +
-      '<select id="cf">' + [['todos', 'Todos'], ['libres', 'Sin usar'], ['usados', 'Usados'], ['anulados', 'Anulados']].map(function (o) { return '<option value="' + o[0] + '"' + (o[0] === codesFilter ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('') + '</select>' +
+      '<div class="card"><div class="tools"><input id="cs" type="search" placeholder="Buscar código, lote, nota, a quién se envió o quién lo usó" value="' + esc(codesSearch) + '">' +
+      '<select id="cf">' + [['todos', 'Todos'], ['libres', 'Libres'], ['enviados', 'Enviados'], ['usados', 'Usados'], ['anulados', 'Anulados']].map(function (o) { return '<option value="' + o[0] + '"' + (o[0] === codesFilter ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('') + '</select>' +
       '<button class="btn ghost sm" id="expC">Exportar CSV</button></div><div id="ct"></div></div>';
     $('#fg').onsubmit = async function (e) {
       e.preventDefault(); var b = this.querySelector('button'); busy(b, true);
@@ -366,7 +366,7 @@
     $('#cf').onchange = function () { codesFilter = this.value; codesPage = 0; loadCodes(); };
     $('#expC').onclick = async function () {
       var r = await rpc('admin_codes', { p_search: codesSearch, p_filter: codesFilter, p_limit: 1000, p_offset: 0 });
-      download('codigos.csv', csv([['codigo', 'lote', 'nota', 'creado', 'usado_por', 'usado_el', 'anulado']].concat(r.rows.map(function (c) { return [c.code, c.batch, c.note, c.created_at, c.redeemed_email, c.redeemed_at, c.revoked ? 'sí' : '']; }))));
+      download('codigos.csv', csv([['codigo', 'lote', 'nota', 'creado', 'enviado_a', 'enviado_el', 'usado_por', 'usado_el', 'anulado']].concat(r.rows.map(function (c) { return [c.code, c.batch, c.note, c.created_at, c.sent_to, c.sent_at, c.redeemed_email, c.redeemed_at, c.revoked ? 'sí' : '']; }))));
     };
     await loadCodes();
   }
@@ -374,10 +374,13 @@
     var r = await rpc('admin_codes', { p_search: codesSearch, p_filter: codesFilter, p_limit: PAGE, p_offset: codesPage * PAGE });
     $('#ct').innerHTML = '<div class="tbl"><table><thead><tr><th>Código</th><th>Lote</th><th>Nota</th><th>Creado</th><th>Estado</th><th></th></tr></thead><tbody>' +
       (r.rows.length ? r.rows.map(function (c) {
-        var st = c.revoked ? '<span class="pill r">anulado</span>' : c.redeemed_at ? '<span class="pill b">usado</span> <span class="small">' + esc(c.redeemed_email || '') + ' · ' + date(c.redeemed_at, true) + '</span>' : '<span class="pill g">libre</span>';
-        return '<tr><td class="mono"><b>' + esc(c.code) + '</b></td><td>' + esc(c.batch || '') + '</td><td class="small">' + esc(c.note || '') + '</td><td>' + date(c.created_at, true) + '</td><td>' + st + '</td><td>' + (!c.revoked && !c.redeemed_at ? '<button class="btn ghost sm" data-rv="' + esc(c.code) + '">Anular</button>' : '') + '</td></tr>';
+        var st = c.revoked ? '<span class="pill r">anulado</span>' : c.redeemed_at ? '<span class="pill b">usado</span> <span class="small">' + esc(c.redeemed_email || '') + ' · ' + date(c.redeemed_at, true) + '</span>' : c.sent_at ? '<span class="pill y">enviado</span> <span class="small">' + (c.sent_to ? esc(c.sent_to) + ' · ' : '') + date(c.sent_at, true) + '</span>' : '<span class="pill g">libre</span>';
+        var free = !c.revoked && !c.redeemed_at;
+        return '<tr><td class="mono"><b>' + esc(c.code) + '</b></td><td>' + esc(c.batch || '') + '</td><td class="small">' + esc(c.note || '') + '</td><td>' + date(c.created_at, true) + '</td><td>' + st + '</td><td><div class="row" style="gap:6px;flex-wrap:nowrap">' + (free ? (c.sent_at ? '<button class="btn ghost sm" data-unsent="' + esc(c.code) + '">Quitar «enviado»</button>' : '<button class="btn sm turq" data-sent="' + esc(c.code) + '">Marcar enviado</button>') + '<button class="btn ghost sm" data-rv="' + esc(c.code) + '">Anular</button>' : '') + '</div></td></tr>';
       }).join('') : '<tr><td colspan="6" class="muted center">Sin códigos</td></tr>') + '</tbody></table></div>' + pager(r.total, codesPage, function (p) { codesPage = p; loadCodes(); });
     bindPager();
+    $$('[data-sent]').forEach(function (b) { b.onclick = async function () { var to = prompt('¿A quién se lo has enviado? (opcional)', ''); if (to === null) return; await rpc('admin_mark_code_sent', { p_code: b.dataset.sent, p_sent: true, p_to: to }); loadCodes(); }; });
+    $$('[data-unsent]').forEach(function (b) { b.onclick = async function () { if (!confirm('¿Quitar la marca de enviado del código ' + b.dataset.unsent + '? Volverá a aparecer como libre.')) return; await rpc('admin_mark_code_sent', { p_code: b.dataset.unsent, p_sent: false }); loadCodes(); }; });
     $$('[data-rv]').forEach(function (b) { b.onclick = async function () { if (!confirm('¿Anular el código ' + b.dataset.rv + '? Ya no se podrá canjear.')) return; await rpc('admin_revoke_code', { p_code: b.dataset.rv }); loadCodes(); }; });
   }
 

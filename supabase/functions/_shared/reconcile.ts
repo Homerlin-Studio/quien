@@ -1,13 +1,13 @@
 // Reconciliación (la lanza la revisión diaria): recupera cobros cuyo aviso no llegó y facturas que faltan.
 import type { SupabaseClient } from 'npm:@supabase/supabase-js@2';
 import { configured, lookupInvoice } from './facturantia.ts';
-import { fulfill } from './fulfill.ts';
+import { fulfill, purchaseMails } from './fulfill.ts';
 import { issueInvoice } from './invoicing.ts';
 import { paypalCapture, paypalGet } from './paypal.ts';
 import { env, STRIPE_API } from './util.ts';
 
 export async function reconcile(db: SupabaseClient) {
-  const out = { pagos_recuperados: 0, cancelados: 0, facturas: 0, inciertas_por_bloqueo: 0, inciertas_resueltas: 0, errores: [] as string[] };
+  const out = { pagos_recuperados: 0, cancelados: 0, facturas: 0, inciertas_por_bloqueo: 0, inciertas_resueltas: 0, correos: 0, errores: [] as string[] };
 
   // 1) Una emisión que se quedó a medias (proceso cortado) pudo llegar a Facturantia: pasa a «incierta».
   const { data: stale } = await db.from('invoices').update({ status: 'incierta', last_error: 'emisión interrumpida: comprobar en Facturantia', locked_until: null })
@@ -71,5 +71,10 @@ export async function reconcile(db: SupabaseClient) {
     try { const r = await issueInvoice(db, o.id); if (r.status === 'emitida') out.facturas++; }
     catch (e) { out.errores.push(`factura ${o.id}: ${String((e as Error).message || e).slice(0, 150)}`); }
   }
+  // 4) Correos de compra que no salieron (confirmación al cliente o aviso a la administración), últimos 3 días.
+  out.correos = 0;
+  const { data: nomail } = await db.from('orders').select('id').eq('status', 'paid').gt('paid_at', new Date(Date.now() - 3 * 86400e3).toISOString())
+    .or('receipt_sent_at.is.null,admin_notified_at.is.null').limit(20);
+  for (const o of nomail || []) { try { await purchaseMails(db, o.id); out.correos++; } catch (e) { out.errores.push('correo ' + o.id + ': ' + String((e as Error).message || e).slice(0, 100)); } }
   return out;
 }

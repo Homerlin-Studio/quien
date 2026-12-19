@@ -1,20 +1,50 @@
-// Correo con Resend (plan gratuito: 100 al día, 3.000 al mes). Se apunta cada envío para vigilar el límite.
+// Correo: por SMTP propio si está configurado (SMTP_HOST, SMTP_USER, SMTP_PASS; puerto 465 con SSL,
+// porque Supabase bloquea el 25 y el 587) y, si no hay SMTP o falla, por Resend (gratis: 100 al día).
+// Se apunta cada envío en email_log para vigilar los límites.
 import type { SupabaseClient } from 'npm:@supabase/supabase-js@2';
+import nodemailer from 'npm:nodemailer@6';
 import { env, esc, secret, SITE } from './util.ts';
 
-export async function sendMail(db: SupabaseClient, kind: string, to: string, subject: string, html: string) {
+const FROM = () => env('MAIL_FROM', '¿Quién lo sabe? <hola@tvshow.es>');
+const REPLY_TO = () => env('MAIL_REPLY_TO', 'info@homerlin.com');
+
+async function viaSmtp(db: SupabaseClient, to: string, subject: string, html: string): Promise<boolean | null> {
+  const host = await secret('SMTP_HOST', db);
+  if (!host) return null;
+  const user = await secret('SMTP_USER', db), pass = await secret('SMTP_PASS', db);
+  const port = Number(env('SMTP_PORT', '465'));
+  try {
+    const t = nodemailer.createTransport({ host, port, secure: port === 465, auth: { user, pass }, connectionTimeout: 10000, greetingTimeout: 10000, socketTimeout: 15000 });
+    await t.sendMail({ from: env('SMTP_FROM', '') || FROM(), to, subject, html, replyTo: REPLY_TO() });
+    return true;
+  } catch (e) {
+    console.error('smtp', e instanceof Error ? e.message : e);
+    return false;
+  }
+}
+
+async function viaResend(db: SupabaseClient, to: string, subject: string, html: string): Promise<boolean | null> {
   const key = await secret('RESEND_API_KEY', db);
-  let ok = false;
-  if (key) {
-    const r = await fetch(env('RESEND_API_URL', 'https://api.resend.com/emails'), {
-      method: 'POST',
-      headers: { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json' },
-      body: JSON.stringify({ from: env('MAIL_FROM', '¿Quién lo sabe? <hola@tvshow.es>'), to: [to], subject, html, reply_to: env('MAIL_REPLY_TO', 'info@homerlin.com') }),
-    });
-    ok = r.ok;
-    if (!r.ok) console.error('resend', r.status, await r.text());
-  } else console.warn('RESEND_API_KEY sin configurar: no se envía', subject);
-  await db.from('email_log').insert({ kind, to_email: to, ok });
+  if (!key) return null;
+  const r = await fetch(env('RESEND_API_URL', 'https://api.resend.com/emails'), {
+    method: 'POST',
+    headers: { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ from: FROM(), to: [to], subject, html, reply_to: REPLY_TO() }),
+  });
+  if (!r.ok) console.error('resend', r.status, await r.text());
+  return r.ok;
+}
+
+export async function sendMail(db: SupabaseClient, kind: string, to: string, subject: string, html: string) {
+  let ok = false, via = 'ninguno';
+  const smtp = await viaSmtp(db, to, subject, html);
+  if (smtp) { ok = true; via = 'smtp'; }
+  else {
+    const resend = await viaResend(db, to, subject, html);
+    if (resend) { ok = true; via = 'resend'; }
+    else if (smtp === null && resend === null) console.warn('Sin SMTP ni RESEND_API_KEY: no se envía', subject);
+  }
+  await db.from('email_log').insert({ kind, to_email: to, ok, via });
   return ok;
 }
 
