@@ -11,6 +11,8 @@ window.QLS = {
   // Colores de los botones de respuesta (iguales en la tele y en el móvil).
   OPT_COLORS: ['#ff4d5e', '#3d8bff', '#ffc531', '#2ad1bf'],
   SHORT_CAT: { 'Ciencia y naturaleza': 'Ciencia', 'Cine y series': 'Cine', 'Arte y letras': 'Arte' },
+  // Al añadir o cambiar un reto, vuelve a generar instrucciones.pdf (el enlace va en el correo de compra):
+  // node /mnt/project-files/quien-lo-sabe/instrucciones/fuente/generar.js <repo> y copia el PDF a la raíz.
   ROUNDS: {
     1: { kind: 'q', min: 1, name: 'Todos a una', rule: 'Ocho preguntas rápidas. Acertar vale 100 puntos y la velocidad suma hasta 50 más.', how: [['❓', 'Lee la pregunta en la tele'], ['👆', 'Pulsa A, B, C o D'], ['⚡', 'Más rápido, más puntos']] },
     2: { kind: 'q', min: 3, name: '¿Quién lo sabe?', rule: 'Antes de cada pregunta, vota en secreto qué rival acertará. Tu pronóstico vale 75 puntos.', how: [['🤫', 'Vota quién acertará'], ['👆', 'Responde la pregunta'], ['🎯', 'Si aciertas el voto: +75']] },
