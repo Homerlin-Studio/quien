@@ -15,7 +15,8 @@ async function viaSmtp(db: SupabaseClient, to: string, subject: string, html: st
   const port = Number(env('SMTP_PORT', '465'));
   try {
     const t = nodemailer.createTransport({ host, port, secure: port === 465, auth: { user, pass }, connectionTimeout: 10000, greetingTimeout: 10000, socketTimeout: 15000 });
-    await t.sendMail({ from: env('SMTP_FROM', '') || FROM(), to, subject, html, replyTo: REPLY_TO() });
+    // El remitente debe ser el propio buzón (si no, el servidor lo rechaza o va a spam).
+    await t.sendMail({ from: env('SMTP_FROM', '') || `¿Quién lo sabe? <${user}>`, to, subject, html, replyTo: REPLY_TO() });
     return true;
   } catch (e) {
     console.error('smtp', e instanceof Error ? e.message : e);
