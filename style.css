@@ -8,6 +8,7 @@
 *{box-sizing:border-box;min-width:0}
 html,body{margin:0;height:100%;background:var(--bg);color:var(--ink);font-family:var(--body);-webkit-font-smoothing:antialiased}
 button{font:inherit;color:inherit;cursor:pointer}
+html.phone button{touch-action:manipulation;-webkit-touch-callout:none}
 html.tv .phone-only,html.phone .tv-only{display:none}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 
@@ -251,6 +252,8 @@ html.tv body{overflow:hidden;background:#000}
 
 /* =================== MÓVIL =================== */
 html.phone body{min-height:100%;background:radial-gradient(ellipse at 50% -10%,#24318a 0%,transparent 55%),linear-gradient(180deg,#070b1e,#120b30);background-attachment:fixed}
+/* Sin zoom por doble toque ni menú de pulsación larga en los botones: en tablet se tragaban pulsaciones */
+html.phone button{touch-action:manipulation;-webkit-tap-highlight-color:transparent;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
 html.phone .ph-wrap{max-width:520px;margin:0 auto;padding:max(16px,env(safe-area-inset-top)) 18px calc(110px + env(safe-area-inset-bottom));min-height:100vh}
 html.phone .ph-wrap.center{display:flex;flex-direction:column;justify-content:center;text-align:center}
 html.phone .logo.small{font-size:46px;text-align:center;margin:18px 0 22px;transform:rotate(-2deg);text-shadow:0 3px 0 var(--coral),0 6px 0 var(--coral2),0 0 40px rgba(255,210,63,.35)}
@@ -391,6 +394,8 @@ html.phone .song-name{font-size:22px;font-weight:900;margin:4px 0 16px}
 html.phone .warn-t{color:#ffb3bb;font-weight:800}
 html.phone .meter{height:18px;border-radius:9px;background:rgba(255,255,255,.1);overflow:hidden;margin:18px 0}
 html.phone .meter i{display:block;height:100%;width:0;background:linear-gradient(90deg,var(--turq),#7dff9a,var(--gold));transition:width .06s}
+html.phone .heard{min-height:1.4em;font-size:19px;font-weight:800;color:rgba(255,255,255,.55);margin:-6px 0 10px}
+html.phone .heard.on{color:#7dff9a}
 html.phone .sing{padding-top:40px}
 html.phone .cd{font-family:var(--disp);font-size:84px;color:var(--gold);line-height:1;margin:16px 0}
 html.phone .live-lab{font-weight:800;color:var(--muted);margin-top:10px}
@@ -655,14 +660,15 @@ html.phone .medal-big{font-size:130px;line-height:1;margin:16px auto 0;filter:dr
 @keyframes risaBob{0%,100%{transform:translateY(0) rotate(-6deg)}50%{transform:translateY(-14px) rotate(6deg)}}
 .risa-play{position:absolute;left:96px;right:96px;top:240px;bottom:290px;display:flex;align-items:center;justify-content:center;gap:70px}
 .risa-play.res{top:170px}
-.risa-shot{position:relative;width:640px;height:480px;border-radius:36px;overflow:hidden;background:#0d1238;box-shadow:0 0 0 8px var(--gold),0 0 80px rgba(255,210,63,.35);display:grid;place-items:center}
+.risa-shot{position:relative;flex:none;width:460px;height:600px;border-radius:36px;overflow:hidden;background:#0d1238;box-shadow:0 0 0 8px var(--gold),0 0 80px rgba(255,210,63,.35);display:grid;place-items:center}
 .risa-shot.laughed{box-shadow:0 0 0 8px var(--coral),0 0 100px rgba(255,77,94,.6)}
 .risa-shot img{position:absolute;inset:0;z-index:1;width:100%;height:100%;object-fit:cover}
 .risa-ph{font-size:200px;opacity:.5}
 .risa-vid{position:absolute;inset:0;z-index:1;width:100%;height:100%;object-fit:cover;background:#0d1238}
 .risa-face{position:absolute;z-index:2;left:50%;bottom:20px;transform:translateX(-50%);background:var(--coral);color:#fff;font-weight:900;font-size:28px;padding:8px 22px;border-radius:999px;opacity:0;transition:opacity .3s}
 .risa-face.lost{opacity:1}
-.risa-side{display:flex;flex-direction:column;align-items:center;gap:20px;max-width:760px;text-align:center}
+.risa-side{display:flex;flex-direction:column;align-items:center;gap:20px;max-width:1100px;min-width:0;text-align:center;position:relative;z-index:3}
+.risa-play.res .stat-word{font-size:130px}
 .risa-meter-lab{font-size:30px;font-weight:900;text-transform:uppercase;letter-spacing:3px;color:var(--gold)}
 .risa-meter{position:relative;width:100px;height:300px;border-radius:55px;background:rgba(255,255,255,.08);box-shadow:0 0 0 4px rgba(255,255,255,.2) inset;overflow:hidden}
 .risa-meter i{position:absolute;left:0;right:0;bottom:0;height:0;background:linear-gradient(0deg,#2ad17f,#ffd23f 55%,#ff4d5e);transition:height .2s}

@@ -2,8 +2,9 @@
 // el audio nunca sale del teléfono, solo la nota detectada y la puntuación final.
 (function () {
   // YIN simplificado: devuelve la frecuencia fundamental en Hz o null.
-  function yin(buf, sr, fmin, fmax) {
-    fmin = fmin || 75; fmax = fmax || 1000;
+  // th: umbral de claridad (más alto = acepta voces con más aire o ruido de sala).
+  function yin(buf, sr, fmin, fmax, th) {
+    fmin = fmin || 75; fmax = fmax || 1000; th = th || 0.15;
     const minLag = Math.floor(sr / fmax), maxLag = Math.min(Math.floor(sr / fmin), buf.length >> 1);
     const W = buf.length - maxLag;
     const d = new Float32Array(maxLag + 1);
@@ -17,7 +18,7 @@
     const c = new Float32Array(maxLag + 1); c[0] = 1;
     for (let t = 1; t <= maxLag; t++) { run += d[t]; c[t] = run ? d[t] * t / run : 1; }
     for (let t = minLag; t <= maxLag; t++) {
-      if (c[t] < 0.15) { while (t + 1 <= maxLag && c[t + 1] < c[t]) t++; tau = t; break; }
+      if (c[t] < th) { while (t + 1 <= maxLag && c[t + 1] < c[t]) t++; tau = t; break; }
     }
     if (tau < 0) return null;
     // Interpolación parabólica para afinar.

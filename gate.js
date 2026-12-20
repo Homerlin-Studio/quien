@@ -124,6 +124,7 @@ window.QLSGate = (function () {
       check(true);
       document.addEventListener('visibilitychange', function () { if (!document.hidden && started && token()) check(false); });
     },
+    token: token,
     logout: function () { var t = token(); setToken(null); if (t && window.TVS && TVS.on) TVS.rpc('tv_session_end', { p_token: t }).catch(function () {}); location.reload(); }
   };
 })();

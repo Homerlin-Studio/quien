@@ -1,6 +1,6 @@
 <!DOCTYPE html>
 <html lang="es">
-<head>
+<head><script>/* Siempre por https: sin él, Safari no deja usar cámara, micrófono ni sensores. */if(location.protocol==='http:'&&!/^(localhost|127\.|192\.168\.|10\.)/.test(location.hostname))location.replace('https://'+location.host+location.pathname+location.search+location.hash);</script>
 <meta charset="utf-8">
 <title>¿Quién lo sabe?</title>
 <meta name="description" content="Concurso de preguntas para jugar en casa: la tele hace de plató y cada móvil es un pulsador.">
@@ -16,7 +16,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Lilita+One&family=Nunito:wght@600;800;900&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="style.css?v=31">
+<link rel="stylesheet" href="style.css?v=33">
 <script>
   // ¿Tele o móvil? ?s=CODIGO es siempre móvil; ?tv=1 fuerza la tele.
   (function () {
@@ -41,14 +41,14 @@
 </div>
 <div id="app" class="phone-only"></div>
 <script src="vendor/peerjs.min.js"></script>
-<script src="common.js?v=31"></script>
-<script src="net.js?v=31"></script>
-<script src="config.js?v=31"></script>
-<script src="tvs.js?v=31"></script>
-<script src="gate.js?v=31"></script>
+<script src="common.js?v=33"></script>
+<script src="net.js?v=33"></script>
+<script src="config.js?v=33"></script>
+<script src="tvs.js?v=33"></script>
+<script src="gate.js?v=33"></script>
 <script>
   (function () {
-    var V = '?v=31'; // sube el número al publicar cambios, para que las teles no usen una copia vieja
+    var V = '?v=33'; // sube el número al publicar cambios, para que las teles no usen una copia vieja
     var list = /[?&]grabar/.test(location.search) ? ['songs.js' + V, 'pitch.js' + V, 'audio.js' + V, 'grabar.js' + V] : window.QLS_MODE === 'tv' ? ['vendor/qrcode.js', 'questions.js' + V, 'questions-extra.js' + V, 'songs.js' + V, 'hums.js' + V, 'dibujos.js' + V, 'audio.js' + V, 'ascdraw.js' + V, 'tv.js' + V] : ['songs.js' + V, 'pitch.js' + V, 'ascdraw.js' + V, 'risa.js' + V, 'phone.js' + V];
     function next() {
       var src = list.shift(); if (!src) return;

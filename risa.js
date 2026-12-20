@@ -10,6 +10,8 @@ window.QLSRisa = (function () {
   let face = false, smile = 0, faceSince = 0, base = [], thr = 0.5, over = 0, laughed = null;
   let lastLvl = 0, lastPic = 0, lastReady = 0, lastLaugh = 0;
   let caller = null, call = null; // vídeo en directo hacia la tele (si la red lo permite)
+  const diag = (kind, detail) => { if (send) send({ t: 'diag', kind, detail }); };
+  let VV = null, FS = null, OPTS = null, detErr = 0, cpuTried = false;
 
   // ---------- Capa de la cámara ----------
   const box = document.createElement('div');
@@ -30,8 +32,14 @@ window.QLSRisa = (function () {
       const V = await import(BASE + 'vision_bundle.mjs');
       const files = await V.FilesetResolver.forVisionTasks(BASE.replace(/\/$/, ''));
       const opts = (delegate) => ({ baseOptions: { modelAssetPath: BASE + 'face_landmarker.task', delegate }, runningMode: 'VIDEO', numFaces: 1, outputFaceBlendshapes: true });
-      try { lm = await V.FaceLandmarker.createFromOptions(files, opts('GPU')); }
-      catch (e) { lm = await V.FaceLandmarker.createFromOptions(files, opts('CPU')); }
+      // En iPhone/iPad el modo GPU a veces «carga» pero luego no detecta nada: allí se usa la CPU.
+      const ios = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+      VV = V; FS = files; OPTS = opts;
+      if (ios) lm = await V.FaceLandmarker.createFromOptions(files, opts('CPU'));
+      else {
+        try { lm = await V.FaceLandmarker.createFromOptions(files, opts('GPU')); }
+        catch (e) { lm = await V.FaceLandmarker.createFromOptions(files, opts('CPU')); }
+      }
       return lm;
     })();
     loading.catch(() => { loading = null; });
@@ -48,10 +56,28 @@ window.QLSRisa = (function () {
   function camOff() { hang(); if (stream) stream.getTracks().forEach((t) => t.stop()); stream = null; video.srcObject = null; }
   // Vídeo fluido en la tele: la cámara va por WebRTC como una videollamada sin sonido. Las fotos
   // pequeñas siguen llegando como respaldo (y para la foto del momento de la risa).
+  // Lo que se envía a la tele es un lienzo con la imagen ya derecha: algunas teles (LG, Samsung)
+  // ignoran la marca de giro del vídeo del iPhone y mostraban la cara tumbada.
+  const out = document.createElement('canvas');
+  let outStream = null, outT = 0;
+  function outDraw(now) {
+    if (!outStream || !stream || video.readyState < 2 || now - outT < 60) return;
+    outT = now;
+    const w = video.videoWidth, h = video.videoHeight; if (!w || !h) return;
+    const k = Math.min(1, 480 / Math.max(w, h)), W = Math.round(w * k), H = Math.round(h * k);
+    if (out.width !== W || out.height !== H) { out.width = W; out.height = H; }
+    out.getContext('2d').drawImage(video, 0, 0, W, H);
+  }
+  function sendStream() {
+    if (!out.captureStream) return stream;
+    if (!outStream) { outDraw(1e12); outStream = out.captureStream(15); }
+    return outStream;
+  }
   function dial() {
     hang();
     if (!caller || !stream) return;
-    call = caller(stream);
+    call = caller(sendStream());
+    diag('videoLlamada', { ok: !!call });
     if (call) call.on('close', () => { call = null; });
   }
   function hang() { if (call) { try { call.close(); } catch (e) {} } call = null; }
@@ -62,7 +88,8 @@ window.QLSRisa = (function () {
     base = []; laughed = null; over = 0; faceSince = 0; params();
     try {
       await Promise.all([camOn(), load()]);
-    } catch (e) { stop(); return false; }
+    } catch (e) { diag('camara', { ok: false, err: e ? (e.name || 'Error') + ': ' + String(e.message || '').slice(0, 160) : null }); stop(); return false; }
+    diag('camara', { ok: true, w: video.videoWidth, h: video.videoHeight, call: !!call, cpu: cpuTried || /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1) });
     box.hidden = false;
     if (!raf) raf = requestAnimationFrame(loop);
     return true;
@@ -100,10 +127,19 @@ window.QLSRisa = (function () {
   }
   function loop(now) {
     raf = requestAnimationFrame(loop);
-    if (!lm || !stream || video.readyState < 2 || now - lastDet < 70) return;
+    outDraw(now);
+    if (!stream || video.readyState < 2 || now - lastDet < 70) return;
     lastDet = now;
+    // Aunque el detector falle, las fotos siguen llegando a la tele (tick), para que se vea la imagen.
+    if (!lm) { tick(); return; }
     let r = null;
-    try { r = lm.detectForVideo(video, now); } catch (e) { return; }
+    try { r = lm.detectForVideo(video, now); detErr = 0; }
+    catch (e) {
+      // Si el detector falla una y otra vez (GPU que no funciona), se rehace con la CPU una vez.
+      if (detErr === 0) diag('detector', { err: e ? (e.name || 'Error') + ': ' + String(e.message || '').slice(0, 160) : null });
+      if (++detErr === 15 && !cpuTried && VV) { cpuTried = true; const old = lm; lm = null; VV.FaceLandmarker.createFromOptions(FS, OPTS('CPU')).then((x) => { lm = x; try { old.close(); } catch (z) {} }).catch(() => { lm = old; }); }
+      tick(); return;
+    }
     const cats = r && r.faceBlendshapes && r.faceBlendshapes[0] && r.faceBlendshapes[0].categories;
     face = !!cats;
     const raw = cats ? score(cats) : 0;
@@ -116,6 +152,8 @@ window.QLSRisa = (function () {
   function snap() {
     const w = video.videoWidth, h = video.videoHeight;
     if (!w || !h) return null;
+    // La foto sigue la orientación de la cámara (vertical con el móvil de pie) para que la cara no quede recortada.
+    if ((h > w) !== (cv.height > cv.width)) { const t = cv.width; cv.width = cv.height; cv.height = t; }
     const k = Math.max(cv.width / w, cv.height / h), sw = cv.width / k, sh = cv.height / k;
     const x = cv.getContext('2d');
     x.drawImage(video, (w - sw) / 2, (h - sh) / 2, sw, sh, 0, 0, cv.width, cv.height);

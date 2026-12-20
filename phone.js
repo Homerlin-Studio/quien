@@ -15,10 +15,33 @@
   const save = () => { try { store.setItem('qls-profile', JSON.stringify(profile)); } catch (e) {} };
 
   let lastHtml = '', net = null, S = null, status = 'idle', joined = false, deadline = 0, total = 1;
+  let touchAt = 0, repaintLater = false; // toque en curso sobre un botón (ver render)
   let finalAt = 0;
   let pickRival = null, betOn = null, betAmt = 50; // elecciones locales antes de enviar
 
   function send(m) { net && net.send(m); }
+  // ---------- Diagnóstico ----------
+  // Datos técnicos (modelo, navegador, permisos, errores) para la tele. Solo se guardan si la cuenta
+  // de la tele es de pruebas; si no, la tele los descarta. Nunca viaja audio, imagen ni nombre real.
+  const UA = navigator.userAgent;
+  const DEV = (() => {
+    const ipad = /iPad/.test(UA) || (/Macintosh/.test(UA) && navigator.maxTouchPoints > 1);
+    const os = /iPhone/.test(UA) ? 'iPhone' : ipad ? 'iPad' : /Android/.test(UA) ? 'Android' : /Windows/.test(UA) ? 'Windows' : /Mac/.test(UA) ? 'Mac' : 'Otro';
+    const v = (UA.match(/OS (\d+[_.]\d+)/) || UA.match(/Version\/(\d+\.\d+)/) || UA.match(/Android (\d+)/) || [])[1];
+    const br = /CriOS|Chrome/.test(UA) ? 'Chrome' : /FxiOS|Firefox/.test(UA) ? 'Firefox' : /EdgiOS|Edg\//.test(UA) ? 'Edge' : /SamsungBrowser/.test(UA) ? 'Samsung' : /Safari/.test(UA) ? 'Safari' : 'WebView';
+    return os + (v ? ' ' + v.replace('_', '.') : '') + ' · ' + br;
+  })();
+  const dgQ = [];
+  function dg(kind, detail) {
+    const m = { t: 'diag', dev: DEV, kind, detail: detail || null };
+    if (net && status === 'open') net.send(m); else { dgQ.push(m); if (dgQ.length > 30) dgQ.shift(); }
+  }
+  const errName = (e) => (e ? (e.name || 'Error') + ': ' + String(e.message || '').slice(0, 160) : null);
+  addEventListener('error', (e) => dg('error', { msg: String(e.message).slice(0, 300), at: (e.filename || '').split('/').pop() + ':' + e.lineno }));
+  addEventListener('unhandledrejection', (e) => dg('error', { msg: errName(e.reason) }));
+  document.addEventListener('visibilitychange', () => dg(document.hidden ? 'oculta' : 'visible', { phase: S && S.phase }));
+  // Pulsaciones y decisiones: se reenvían hasta que la tele confirma que las ha recibido.
+  function sure(m) { if (net) { if (net.sendSure) net.sendSure(m); else net.send(m); } }
 
   // ---------- Selfie ----------
   // Abre la cámara frontal (o la galería), recorta al centro y lo reduce a 160x160 en JPEG (~8 KB).
@@ -62,22 +85,47 @@
   // ---------- Micrófono del karaoke ----------
   // El tono se calcula aquí mismo; a la tele solo viajan la nota detectada y la puntuación.
   const P = window.QLSPitch;
-  let mic = null, micErr = false, sing = null, readySent = null;
-  function micOn() {
-    if (mic) return Promise.resolve(true);
-    const AC = window.AudioContext || window.webkitAudioContext;
-    if (!AC || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { micErr = true; return Promise.resolve(false); }
-    const ctx = new AC(); // se crea dentro del toque para que iOS lo permita
-    try { ctx.resume(); } catch (e) {}
-    return navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false } }).then((stream) => {
-      const src = ctx.createMediaStreamSource(stream), an = ctx.createAnalyser(), mute = ctx.createGain();
-      an.fftSize = 2048; mute.gain.value = 0;
-      src.connect(an); an.connect(mute).connect(ctx.destination);
-      mic = { stream, ctx, an, buf: new Float32Array(2048) };
-      micErr = false;
-      return true;
-    }).catch(() => { micErr = true; try { ctx.close(); } catch (e) {} return false; });
+  let mic = null, micErr = false, sing = null, readySent = null, micBusy = null;
+  // Explica por qué no se ha podido abrir el micrófono (en tablets suele ser el permiso o que otra app lo usa).
+  function micWhy(e) {
+    const n = e && e.name;
+    if (!window.isSecureContext) return 'Abre el juego con https:// para poder usar el micrófono.';
+    if (n === 'NotAllowedError' || n === 'SecurityError') return 'El navegador ha bloqueado el micrófono. Toca el candado o el icono junto a la dirección, permite el micrófono para esta página y vuelve a pulsar el botón.';
+    if (n === 'NotFoundError' || n === 'OverconstrainedError') return 'No encuentro ningún micrófono en este dispositivo.';
+    if (n === 'NotReadableError' || n === 'AbortError') return 'Otra app está usando el micrófono (una llamada, una grabadora…). Ciérrala y vuelve a pulsar el botón.';
+    return 'No he podido usar el micrófono. Revisa el permiso del navegador y prueba otra vez.';
   }
+  const micAsk = (c) => navigator.mediaDevices.getUserMedia({ audio: c });
+  function micOn() {
+    if (mic) { try { if (mic.ctx.state !== 'running') mic.ctx.resume(); } catch (e) {} return Promise.resolve(true); }
+    if (micBusy) return micBusy; // un segundo toque mientras el navegador pregunta el permiso no abre otra petición
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { micErr = micWhy(null); return Promise.resolve(false); }
+    let ctx = null;
+    try { ctx = new AC(); ctx.resume(); } catch (e) {} // se crea dentro del toque para que iOS lo permita
+    micBusy = micAsk({ echoCancellation: false, noiseSuppression: false, autoGainControl: false })
+      // Algunas tablets rechazan esas opciones: se reintenta con el micrófono tal cual.
+      .catch((e) => (e && (e.name === 'OverconstrainedError' || e.name === 'TypeError') ? micAsk(true) : Promise.reject(e)))
+      .then((stream) => {
+        if (!ctx || ctx.state === 'closed') ctx = new AC();
+        const src = ctx.createMediaStreamSource(stream), an = ctx.createAnalyser(), mute = ctx.createGain();
+        an.fftSize = 2048; mute.gain.value = 0;
+        src.connect(an); an.connect(mute).connect(ctx.destination);
+        mic = { stream, ctx, an, buf: new Float32Array(2048), k: 0, gate: null, lvls: [] };
+        // Si el sistema corta el micrófono (bloqueo de pantalla, llamada…), se vuelve a ofrecer el botón.
+        stream.getAudioTracks().forEach((t) => t.addEventListener('ended', () => { if (mic && mic.stream === stream) { micOff(); lastHtml = ''; render(); } }));
+        try { ctx.resume(); } catch (e) {} // iOS/iPadOS a veces deja el audio en pausa tras conceder el permiso
+        micErr = false;
+        const tr = stream.getAudioTracks()[0], st = tr && tr.getSettings ? tr.getSettings() : {};
+        dg('micro', { ok: true, ctx: ctx.state, sr: ctx.sampleRate, label: tr ? tr.label.slice(0, 40) : '', agc: st.autoGainControl, ns: st.noiseSuppression, ec: st.echoCancellation });
+        return true;
+      })
+      .catch((e) => { dg('micro', { ok: false, err: errName(e), secure: window.isSecureContext }); micErr = micWhy(e); try { ctx && ctx.close(); } catch (x) {} return false; })
+      .finally(() => { micBusy = null; });
+    return micBusy;
+  }
+  // Con el audio en pausa el nivel sale a cero y parece que no oye: cualquier toque lo reanuda.
+  document.addEventListener('pointerup', () => { if (mic && mic.ctx.state !== 'running') { try { mic.ctx.resume(); } catch (e) {} } }, true);
   function micOff() {
     if (!mic) return;
     try { mic.stream.getTracks().forEach((t) => t.stop()); mic.ctx.close(); } catch (e) {}
@@ -87,8 +135,14 @@
     if (!mic) return;
     mic.an.getFloatTimeDomainData(mic.buf);
     const lv = P.rms(mic.buf);
+    // Ruido de fondo de los últimos 10 s (percentil 10): el umbral de voz se adapta a cada micrófono,
+    // porque sin control de ganancia hay móviles que captan la voz muy flojita. Mientras se canta no se
+    // recalcula (la propia voz no cuenta como ruido) y nunca es más exigente que el umbral fijo de antes.
+    const singing = S && ['ecoSing', 'notaSing', 'ascPlay', 'ascCal', 'karaSing'].includes(S.phase);
+    if (!singing) { mic.lvls.push(lv); if (mic.lvls.length > 200) mic.lvls.shift(); }
+    if (mic.lvls.length && (!(++mic.k % 10) || mic.gate == null) && !singing) { const so = mic.lvls.slice().sort((a, b) => a - b); mic.gate = Math.max(0.003, Math.min(0.012, so[Math.floor(so.length / 10)] * 3)); }
     const meter = document.getElementById('lvl');
-    if (meter) meter.style.width = Math.min(100, Math.round(lv * 900)) + '%';
+    if (meter) meter.style.width = Math.min(100, Math.round(lv / ((mic.gate || 0.012) * 5) * 100)) + '%';
     voiceTick(lv);
     if (!sing) return;
     const song = sing.song, s = (Date.now() - sing.t0) / 1000 - song.countIn * song.spb;
@@ -101,7 +155,7 @@
     if (cd) cd.textContent = s < 0 ? Math.ceil(-s / song.spb) : s > song.dur ? '¡Hecho!' : '¡Canta!';
     if (s > song.dur + 0.4 && !sing.sent) {
       sing.sent = true;
-      send({ t: 'karaScore', take: sing.take, score: sing.scorer.score(), pct: Math.round(sing.scorer.pct() * 1000) / 1000 });
+      sure({ t: 'karaScore', take: sing.take, score: sing.scorer.score(), pct: Math.round(sing.scorer.pct() * 1000) / 1000 });
     }
   }
   setInterval(micTick, 50);
@@ -110,7 +164,7 @@
     if (S.round !== 6 || !K) { if (![11, 12, 13].includes(S.round)) micOff(); readySent = null; return; }
     if (S.phase === 'karaPrep') deadlineFor(K.remain, 25000);
     if (!K.isSinger) { if (sing) sing = null; return; }
-    if (S.phase === 'karaPrep' && mic && readySent !== K.singer.id + K.song) { readySent = K.singer.id + K.song; send({ t: 'karaReady', ok: true }); }
+    if (S.phase === 'karaPrep' && mic && readySent !== K.singer.id + K.song) { readySent = K.singer.id + K.song; sure({ t: 'karaReady', ok: true }); }
     if (S.phase === 'karaSing' && K.startIn != null && (!sing || sing.take !== K.take)) {
       const song = QLS_SONGS.get(K.song);
       sing = { take: K.take, t0: Date.now() + K.startIn, song, scorer: new P.Scorer(song), sent: false, n: 0 };
@@ -119,12 +173,25 @@
   }
 
   // ---------- Retos de voz: eco, nota aguantada y ascensor ----------
-  let micSentFor = null, eco = null, nota = null, asc = null, cal = null;
+  let micSentFor = null, eco = null, nota = null, asc = null, cal = null, lateAt = 0;
+  // Vista del reto de voz en curso y si a este jugador aún le queda turno por jugar.
+  const VOICE_END = { 11: 'ecoWinner', 12: 'notaResult', 13: 'ascResult' }, VOICE_PRE = { 11: 'eco', 12: 'nota', 13: 'asc' };
+  function voiceView() {
+    if (!S || !VOICE_PRE[S.round] || !S.phase.startsWith(VOICE_PRE[S.round]) || S.phase === VOICE_END[S.round]) return null;
+    const V = S.round === 11 ? S.eco : S.round === 12 ? S.nota : S.asc;
+    if (!V) return null;
+    const played = S.round === 11 ? !!V.played : S.round === 12 ? V.mySecs != null : !!V.mine;
+    const playing = S.round === 11 ? !!V.mine : !!V.playing;
+    return { V, played, playing, pending: !played && !playing };
+  }
   function voiceState() {
+    const VV = voiceView();
+    // Micrófono activado tarde (o tras reconectar): la tele lo pone al final de la cola.
+    if (VV && mic && VV.pending && Date.now() - lateAt > 4000) { lateAt = Date.now(); send({ t: 'micReady', ok: true }); }
     if (S.phase === 'micPrep' && S.mic) {
       deadlineFor(S.mic.remain, 25000);
-      const key = S.round + ':' + S.mic.kind;
-      if (mic && micSentFor !== key && S.mic.ready !== 'ok') { micSentFor = key; send({ t: 'micReady', ok: true }); }
+      // Se reenvía cada pocos segundos hasta que la tele lo confirma, por si se pierde un mensaje.
+      if (mic && S.mic.ready !== 'ok' && Date.now() - lateAt > 3000) { lateAt = Date.now(); micSentFor = S.round + ':' + S.mic.kind; sure({ t: 'micReady', ok: true }); }
     }
     const E = S.eco;
     if (S.phase === 'ecoSing' && E && E.melody && E.startIn != null && (!eco || eco.take !== E.take)) {
@@ -153,14 +220,29 @@
   }
   function calStep() { if (!cal) return 0; const f = (Date.now() - cal.start) / Math.max(1, cal.end - cal.start); return f < 0.08 ? 0 : f < 0.46 ? 1 : f < 0.54 ? 0 : f < 0.95 ? 2 : 3; }
   // Se llama 20 veces por segundo desde el bucle del micrófono.
+  // Resumen de cada intento de canto para el diagnóstico: cuánto se oyó y cuánto tono se detectó.
+  let vs = { n: 0, loud: 0, pitch: 0, max: 0, heard: [] };
+  function vsSend(kind, extra) {
+    dg(kind, Object.assign({ frames: vs.n, loud: vs.loud, pitch: vs.pitch, maxLv: Math.round(vs.max * 1e4) / 1e4, gate: mic ? Math.round((mic.gate || 0) * 1e4) / 1e4 : null, ctx: mic ? mic.ctx.state : null, heard: vs.heard.slice(0, 40) }, extra));
+    vs = { n: 0, loud: 0, pitch: 0, max: 0, heard: [] };
+  }
+  const NOTE_ES = ['Do', 'Do#', 'Re', 'Re#', 'Mi', 'Fa', 'Fa#', 'Sol', 'Sol#', 'La', 'La#', 'Si'];
+  const noteName = (m) => NOTE_ES[((Math.round(m) % 12) + 12) % 12];
   function voiceTick(lv) {
     if (!mic || !S) return;
     const now = Date.now();
-    const pitchNow = () => (lv > 0.006 ? P.yin(mic.buf, mic.ctx.sampleRate) : null);
+    const G = mic.gate || 0.012, loud = lv > G;
+    const sungNow = (eco && !eco.sent && S.phase === 'ecoSing' && now >= eco.t0) || (nota && !nota.done && S.phase === 'notaSing' && now >= nota.t0);
+    if (sungNow) { vs.n++; if (loud) vs.loud++; if (lv > vs.max) vs.max = lv; }
+    const pitchNow = () => (lv > G * 0.6 ? P.yin(mic.buf, mic.ctx.sampleRate, 75, 1000, 0.2) : null);
+    // Lo que está oyendo el móvil, para que el jugador sepa si le capta (o si tiene que acercarse).
+    const hd = document.getElementById('heard');
+    if (hd) { const f0 = loud ? pitchNow() : null; hd.textContent = f0 ? 'Te oigo: ' + noteName(P.toMidi(f0)) : lv > G * 0.6 ? 'Te oigo… canta una nota limpia' : 'No te oigo: acerca el móvil a la boca'; hd.className = 'heard' + (f0 ? ' on' : ''); }
     if (eco && !eco.sent && S.phase === 'ecoSing' && now >= eco.t0) {
       // Detección nota a nota: un tramo de voz estable de 0,25 s es una nota; se compara con la de la melodía
       // (da igual la octava, margen de un semitono). Para la siguiente hay que cortar la voz o cambiar de nota.
-      const f = lv > 0.012 ? pitchNow() : null, m = f ? P.toMidi(f) : null;
+      const f = loud ? pitchNow() : null, m = f ? P.toMidi(f) : null;
+      if (f) vs.pitch++;
       const med = (a) => a.slice().sort((x, y) => x - y)[a.length >> 1];
       const sg = eco.seg;
       if (m != null && sg && Math.abs(m - med(sg.ms)) < 1) { sg.ms.push(m); eco.gap = 0; }
@@ -170,25 +252,27 @@
       if (cur && !cur.done && cur.ms.length >= 5 && eco.marks.length < eco.n) {
         cur.done = true;
         const k = eco.marks.length, ok = P.fold(med(cur.ms), eco.notes[k]) <= 1;
+        vs.heard.push(Math.round(med(cur.ms) * 10) / 10);
         eco.marks.push(ok); buzz(ok ? 40 : 160);
-        send({ t: 'ecoNote', take: eco.take, k, ok });
+        sure({ t: 'ecoNote', take: eco.take, k, ok });
       }
       const dots = document.querySelectorAll('#edots i');
       dots.forEach((d, i) => { d.className = i < eco.marks.length ? (eco.marks[i] ? 'good' : 'bad') : i === eco.marks.length ? 'cur' : ''; });
       const cd = document.getElementById('ecd');
       if (cd) cd.textContent = eco.marks.length < eco.n ? 'Nota ' + (eco.marks.length + 1) : '¡Hecho!';
-      if (eco.marks.length >= eco.n || now > eco.end) { eco.sent = true; send({ t: 'ecoScore', take: eco.take, marks: eco.marks }); render(); }
+      if (eco.marks.length >= eco.n || now > eco.end) { eco.sent = true; sure({ t: 'ecoScore', take: eco.take, marks: eco.marks }); vsSend('eco', { notes: eco.notes, marks: eco.marks }); render(); }
     }
     if (nota && !nota.done && S.phase === 'notaSing' && now >= nota.t0) {
-      const f = pitchNow(), dt = nota.last ? Math.min(0.2, (now - nota.last) / 1000) : 0.05; nota.last = now;
-      const on = !!f && lv > 0.012 && P.fold(P.toMidi(f), nota.target) <= 1.0;
+      const f = pitchNow(); if (f) vs.pitch++;
+      const dt = nota.last ? Math.min(0.2, (now - nota.last) / 1000) : 0.05; nota.last = now;
+      const on = !!f && loud && P.fold(P.toMidi(f), nota.target) <= 1.0;
       nota.on = on;
       const t = (now - nota.t0) / 1000;
       if (!nota.started) { if (on) nota.started = true; else if (t > 5) nota.done = true; }
       else if (on) { nota.secs += dt; nota.off = 0; } else { nota.off += dt; if (nota.off > 0.5) nota.done = true; }
       if (nota.secs >= nota.max) nota.done = true;
       if (now - nota.sent > 250 || nota.done) { nota.sent = now; send({ t: 'notaLive', take: nota.take, secs: Math.round(nota.secs * 10) / 10, on }); }
-      if (nota.done) { send({ t: 'notaDone', take: nota.take, secs: Math.round(nota.secs * 10) / 10 }); buzz(200); render(); }
+      if (nota.done) { sure({ t: 'notaDone', take: nota.take, secs: Math.round(nota.secs * 10) / 10 }); vsSend('nota', { target: nota.target, secs: Math.round(nota.secs * 10) / 10 }); buzz(200); render(); }
       const el = document.getElementById('nsecs'); if (el) el.textContent = nota.secs.toFixed(1).replace('.', ',') + ' s';
       const st = document.getElementById('nst'); if (st) { st.textContent = !nota.started ? '¡Canta la nota!' : on ? '¡Aguanta!' : '¡Que se escapa!'; st.className = 'nst ' + (on ? 'on' : ''); }
     }
@@ -201,7 +285,7 @@
     if (asc && S.phase === 'ascPlay') {
       const f = pitchNow();
       // Mediana de las 3 últimas lecturas: quita saltos sueltos del detector de tono.
-      const raw = f && lv > 0.012 ? Math.max(0, Math.min(1, (P.toMidi(f) - asc.lo) / (asc.hi - asc.lo))) : null;
+      const raw = f && loud ? Math.max(0, Math.min(1, (P.toMidi(f) - asc.lo) / (asc.hi - asc.lo))) : null;
       if (raw == null) { asc.hist = []; asc.target = null; }
       else { asc.hist = asc.hist.concat([raw]).slice(-3); asc.target = asc.hist.slice().sort((a, b) => a - b)[asc.hist.length >> 1]; }
     }
@@ -226,8 +310,8 @@
       }
       asc.x = Math.min(asc.L, nx);
       const t = (now - asc.t0) / 1000;
-      if (asc.x >= asc.L) { asc.done = true; asc.time = t; send({ t: 'ascDone', take: asc.take, time: Math.round(t * 100) / 100, x: asc.L }); buzz([80, 60, 80]); render(); }
-      else if (t >= asc.max) { asc.done = true; send({ t: 'ascDone', take: asc.take, time: null, x: Math.round(asc.x * 100) / 100 }); render(); }
+      if (asc.x >= asc.L) { asc.done = true; asc.time = t; sure({ t: 'ascDone', take: asc.take, time: Math.round(t * 100) / 100, x: asc.L }); buzz([80, 60, 80]); render(); }
+      else if (t >= asc.max) { asc.done = true; sure({ t: 'ascDone', take: asc.take, time: null, x: Math.round(asc.x * 100) / 100 }); render(); }
       if (nowP - asc.sent > 60) { asc.sent = nowP; send({ t: 'asc', take: asc.take, x: Math.round(asc.x * 100) / 100, y: Math.round(asc.y * 100) / 100, b: asc.b, v: asc.target != null }); }
     }
     const cv = document.getElementById('acv');
@@ -268,15 +352,27 @@
     if (v > motMax) motMax = v;
   }
   function onOrient(e) { gotEvent = true; if (e.beta != null) ori = { b: e.beta, g: e.gamma || 0 }; }
+  let senseErr = '', senseAt = 0;
   function sensorsOn() {
-    const asks = [];
-    try { if (window.DeviceMotionEvent && DeviceMotionEvent.requestPermission) asks.push(DeviceMotionEvent.requestPermission()); } catch (e) {}
-    try { if (window.DeviceOrientationEvent && DeviceOrientationEvent.requestPermission) asks.push(DeviceOrientationEvent.requestPermission()); } catch (e) {}
-    return Promise.all(asks).then((r) => {
-      if (r.some((x) => x !== 'granted')) return false;
+    const ask = (E) => { try { return E && E.requestPermission ? E.requestPermission() : Promise.resolve('granted'); } catch (e) { return Promise.reject(e); } };
+    // En iPad/iPhone un único permiso cubre movimiento y orientación. Se pide el de movimiento dentro del toque;
+    // si la segunda petición la rechaza el navegador (por no venir del toque), no tumba la primera.
+    const pm = ask(window.DeviceMotionEvent), po = ask(window.DeviceOrientationEvent).catch(() => 'granted');
+    // Chrome para Android también tiene requestPermission y puede contestar «prompt» aunque los datos lleguen bien:
+    // lo que decide es si llegan datos de movimiento, no la respuesta.
+    return Promise.all([pm.catch((e) => { dg('sensor', { err: errName(e) }); return 'error'; }), po]).then(([r]) => {
       if (!sensOn) { addEventListener('devicemotion', onMotion); addEventListener('deviceorientation', onOrient); sensOn = true; }
-      return true;
-    }).catch(() => false);
+      const t0 = Date.now();
+      return new Promise((res) => { (function chk() {
+        if (gotEvent) { senseErr = ''; dg('sensor', { ok: true, perm: r }); res(true); }
+        else if (Date.now() - t0 > 2000) {
+          senseErr = r === 'denied' ? 'El navegador ha bloqueado el sensor de movimiento. Ve a los ajustes del navegador, permite «Movimiento» para esta página (en iPad: cierra la pestaña, vuelve a abrir el juego y pulsa «Permitir») y prueba otra vez.'
+            : r === 'error' ? 'El navegador no ha dejado pedir el permiso del sensor. Vuelve a pulsar el botón.'
+            : 'Este dispositivo no envía datos de movimiento: puede que no tenga el sensor o que el navegador lo tenga desactivado en sus ajustes.';
+          dg('sensor', { ok: false, perm: r, secure: window.isSecureContext }); res(false);
+        } else setTimeout(chk, 100);
+      })(); });
+    });
   }
   // Movimiento: cada 0,1 s se manda a la tele el pico de aceleración.
   setInterval(() => {
@@ -325,7 +421,7 @@
     if (!pul || pul.done) return;
     pul.done = true;
     const pct = pul.total ? pul.good / pul.total : 0;
-    send({ t: 'pulsoScore', score: Math.round(300 * pct), pct: Math.round(pct * 1000) / 1000 });
+    sure({ t: 'pulsoScore', score: Math.round(300 * pct), pct: Math.round(pct * 1000) / 1000 });
   }
   setInterval(() => { if (pul && !pul.done && Date.now() >= pul.end) pulsoFinish(); }, 200);
 
@@ -387,8 +483,12 @@
     joined = true;
     if (net) net.close();
     net = QLSNet.joinRoom(code, {
-      onStatus(s) { status = s; render(); },
-      onOpen() { send({ t: 'join', id: profile.id, name: profile.name, color: profile.color, level: profile.level, pic: profile.pic || null }); },
+      onStatus(s) { if (s !== status) dg('red', { s, phase: S && S.phase }); status = s; render(); },
+      onOpen() {
+        send({ t: 'join', id: profile.id, name: profile.name, color: profile.color, level: profile.level, pic: profile.pic || null });
+        dg('dispositivo', { ua: UA, secure: window.isSecureContext, proto: location.protocol, standalone: !!(navigator.standalone || (window.matchMedia && matchMedia('(display-mode: standalone)').matches)), size: innerWidth + 'x' + innerHeight, mic: !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia), motion: typeof DeviceMotionEvent !== 'undefined' ? (DeviceMotionEvent.requestPermission ? 'permiso' : 'sí') : 'no' });
+        while (dgQ.length) net.send(dgQ.shift());
+      },
       onMessage(m) {
         if (m.t === 'full') { status = 'full'; render(); return; }
         if (m.t === 'warn') { buzz([300, 100, 300]); const w = document.getElementById('warnbox'); if (w) w.classList.add('on'); return; }
@@ -415,6 +515,8 @@
         dibState(prev);
         if (S.phase === 'humPlay' && S.hum) deadlineFor(S.hum.remain, 30000);
         if (S.phase === 'humPlay' && S.hum && S.hum.isHummer && (!prev || prev.phase !== 'humPlay')) buzz([100, 60, 100]);
+        // Si el «sensor listo» se pierde por el camino, se reenvía hasta que la tele lo confirma.
+        if (S.sense && S.phase === 'sensePrep' && sensOn && gotEvent && S.sense.ready !== 'ok' && Date.now() - senseAt > 3000) { senseAt = Date.now(); send({ t: 'senseReady', ok: true }); }
         if (S.sense) { if (S.phase === 'sensePrep') deadlineFor(S.sense.remain, 20000); pulsoState(); if (S.phase === 'pulsoPlay' && S.pulso) deadlineFor(S.pulso.remain, 30000); }
         if (S.phase === 'statFreeze' && (!prev || prev.phase !== 'statFreeze') && S.stat && S.stat.alive) buzz([200, 80, 200]);
         render();
@@ -644,7 +746,7 @@
       const r = S.sense.ready;
       body = '<section class="block center"><div class="kicker">' + (S.sense.kind === 8 ? 'Las estatuas' : 'Pulso de cirujano') + '</div>' +
         (r === 'ok' ? '<h2 class="huge">Sensor listo</h2><p>' + (S.sense.kind === 8 ? 'Sujeta bien el móvil: vas a bailar con él.' : 'Sujeta el móvil plano, como una bandeja.') + '</p>'
-          : '<h2 class="huge">Activa el sensor</h2>' + tbar + (r === 'no' ? '<p class="warn-t">No he podido usar el sensor de movimiento. Prueba otra vez.</p>' : '') +
+          : '<h2 class="huge">Activa el sensor</h2>' + tbar + (r === 'no' ? '<p class="warn-t">' + esc(senseErr || 'No he podido usar el sensor de movimiento. Prueba otra vez.') + '</p>' : '') +
             '<button class="big go" data-sense="1">Activar sensor</button><p class="muted">Solo se usa el movimiento del móvil durante esta prueba.</p>') +
         '<p class="muted">Agárralo con firmeza o con la correa: no lo sueltes.</p></section>';
     } else if (ph === 'statCount' || ph === 'statDance' || ph === 'statFreeze' || ph === 'statResult' || ph === 'statWinner') {
@@ -690,7 +792,7 @@
       else if (!mic) {
         body = '<section class="block center"><div class="kicker">El karaoke</div><h2 class="huge">¡Te toca cantar!</h2><p class="song-name">«' + esc(K.title) + '»</p>' +
           (ph === 'karaPrep' ? tbar : '') +
-          (micErr ? '<p class="warn-t">No he podido usar el micrófono. Revisa el permiso del navegador y prueba otra vez.</p>' : '') +
+          (micErr ? '<p class="warn-t">' + esc(micErr) + '</p>' : '') +
           '<button class="big go" data-mic="1">Activar micrófono</button>' +
           (micErr && ph === 'karaPrep' ? '<button class="link" data-nomic="1">Pasar turno</button>' : '') +
           '<p class="muted">Tu voz no sale del móvil: solo se envían las notas que cantas y la puntuación.</p></section>';
@@ -705,7 +807,7 @@
       const ok = S.mic.ready === 'ok' && mic;
       body = '<section class="block center"><div class="kicker">' + esc(QLS.ROUNDS[S.round] ? QLS.ROUNDS[S.round].name : '') + '</div>' +
         (ok ? '<h2 class="huge">Micrófono listo</h2><div class="meter"><i id="lvl"></i></div><p>Tenlo cerca de la boca durante la prueba.</p>'
-          : '<h2 class="huge">Activa el micrófono</h2>' + tbar + (micErr ? '<p class="warn-t">No he podido usar el micrófono. Revisa el permiso del navegador y prueba otra vez.</p>' : '') +
+          : '<h2 class="huge">Activa el micrófono</h2>' + tbar + (micErr ? '<p class="warn-t">' + esc(micErr) + '</p>' : '') +
             '<button class="big go" data-vmic="1">Activar micrófono</button>') +
         '<p class="muted">Tu voz no sale del móvil: solo se envían los resultados.</p></section>';
     } else if (ph === 'humPrep' || ph === 'humPlay' || ph === 'humReveal') {
@@ -726,6 +828,15 @@
             '<button class="pad-btn' + (done && H.answer === i ? ' on' : '') + (done && H.answer !== i ? ' off' : '') + '" data-hum="' + i + '" style="--oc:' + OPT_COLORS[i] + '"' + (done || S.paused ? ' disabled' : '') + '>' + LETTERS[i] + '</button>').join('') +
           '</div><p class="sent">' + (done ? 'Respuesta enviada' : 'Las canciones están en la tele') + '</p></section>';
       }
+    } else if (voiceView() && !mic && voiceView().pending) {
+      const VV = voiceView();
+      body = '<section class="block center"><div class="kicker">' + esc(QLS.ROUNDS[S.round] ? QLS.ROUNDS[S.round].name : '') + '</div>' +
+        '<h2 class="huge">' + (VV.V.inGame ? 'Activa el micrófono' : '¿Te apuntas?') + '</h2>' +
+        '<p>' + (VV.V.inGame ? 'Lo necesitas para jugar tu turno.' : 'Activa el micrófono y entras al final de la cola.') + '</p>' +
+        (micErr ? '<p class="warn-t">' + esc(micErr) + '</p>' : '') +
+        '<button class="big go" data-vmic="1">Activar micrófono</button><p class="muted">Tu voz no sale del móvil: solo se envían los resultados.</p></section>';
+    } else if (voiceView() && !voiceView().V.inGame && voiceView().pending) {
+      body = wait('Micrófono listo', 'Entras al final de la cola. Espera tu turno.');
     } else if (ph.startsWith('eco')) {
       const E = S.eco || {};
       if (ph === 'ecoWinner') { const r = E.res; body = wait(r ? r.pos + 'º · ' + r.n + ' notas' : 'Fin del eco', r ? '+' + r.pts + ' puntos' : ''); }
@@ -736,7 +847,7 @@
       else if (ph === 'ecoSing') {
         if (!mic) body = wait('Sin micrófono', 'Activa el micrófono para seguir jugando.');
         else if (eco && eco.sent) body = wait('¡Hecho!', 'Mira la tele…');
-        else { bare = true; body = '<section class="block center sing"><div class="kicker">El eco · ' + E.n + ' notas</div><div class="cd" id="ecd">Nota 1</div><div class="eco-dots ph" id="edots">' + '<i></i>'.repeat(E.n) + '</div><div class="meter"><i id="lvl"></i></div><p class="muted">Canta nota a nota, separándolas: «la… la… la…». Da igual la octava.</p></section>'; }
+        else { bare = true; body = '<section class="block center sing"><div class="kicker">El eco · ' + E.n + ' notas</div><div class="cd" id="ecd">Nota 1</div><div class="eco-dots ph" id="edots">' + '<i></i>'.repeat(E.n) + '</div><div class="meter"><i id="lvl"></i></div><div class="heard" id="heard"></div><p class="muted">Canta nota a nota, separándolas: «la… la… la…». Da igual la octava.</p></section>'; }
       } else {
         body = E.ok ? wait('¡Perfecto! ' + E.good + ' de ' + E.n, E.more ? 'Siguiente: ' + (E.n + 1) + ' notas' : '¡Melodía más larga completada!')
           : wait((E.good || 0) + ' de ' + E.n + ' notas', 'Había que acertarlas todas. Te quedas en ' + (E.best || 0) + ' notas.');
@@ -751,7 +862,7 @@
       else if (ph === 'notaListen') body = '<section class="block center"><div class="kicker">Aguanta la nota</div><h2 class="huge">¡Escucha la nota!</h2><p>Cuando acabe, cántala y aguántala sin desafinar.</p></section>';
       else if (ph === 'notaSing') {
         if (nota && nota.done) body = wait(secs(nota.secs) + ' segundos', 'Mira la tele…');
-        else { bare = true; body = '<section class="block center sing"><div class="kicker">Aguanta la nota</div><div class="nst" id="nst">¡Canta la nota!</div><div class="cd" id="nsecs">0,0 s</div><div class="meter"><i id="lvl"></i></div><p class="muted">Da igual la octava. Si paras o desafinas más de medio segundo, se acaba.</p></section>'; }
+        else { bare = true; body = '<section class="block center sing"><div class="kicker">Aguanta la nota</div><div class="nst" id="nst">¡Canta la nota!</div><div class="cd" id="nsecs">0,0 s</div><div class="meter"><i id="lvl"></i></div><div class="heard" id="heard"></div><p class="muted">Da igual la octava. Si paras o desafinas más de medio segundo, se acaba.</p></section>'; }
       } else body = wait(N.mySecs != null ? secs(N.mySecs) + ' segundos' : 'Mira la tele', '');
     } else if (ph.startsWith('asc')) {
       const Q = S.asc || {};
@@ -761,7 +872,7 @@
       else if (!Q.playing) body = Q.mine ? wait('Tu tiempo: ' + tm(Q.mine), 'Ahora le toca a ' + esc(Q.turn) + '.') : wait('Le toca a ' + esc(Q.turn), 'Espera tu turno.');
       else if (ph === 'ascTurn') body = '<section class="block center"><div class="kicker">El ascensor</div><h2 class="huge">¡Te toca!</h2><p>Primero calibramos tu voz. Ten el móvil cerca de la boca.</p></section>';
       else if (ph === 'ascShow') body = wait(tm(Q.mine), 'Mira la tele…');
-      else if (ph === 'ascCal') body = '<section class="block center"><div class="kicker">El ascensor · calibración</div><h2 class="huge cal" id="calt">Prepárate…</h2><div class="meter"><i id="lvl"></i></div><p class="muted">Así la bola se adapta a tu voz, sea grave o aguda.</p></section>';
+      else if (ph === 'ascCal') body = '<section class="block center"><div class="kicker">El ascensor · calibración</div><h2 class="huge cal" id="calt">Prepárate…</h2><div class="meter"><i id="lvl"></i></div><div class="heard" id="heard"></div><p class="muted">Así la bola se adapta a tu voz, sea grave o aguda.</p></section>';
       else if (ph === 'ascPlay') { bare = true; body = '<section class="asc-ph">' + '<canvas id="acv" width="640" height="760"></canvas><p class="muted">Aguda: sube · Grave: baja · Silencio: se queda quieta</p></section>'; }
       else { const r = Q.res; body = wait(r ? r.pos + 'º' + (r.time != null ? ' · ' + r.time.toFixed(1).replace('.', ',') + ' s' : '') : 'Fin', r ? '+' + r.pts + ' puntos' : ''); }
     } else if (ph.startsWith('dib') && S.dib) {
@@ -803,7 +914,11 @@
     }
     if (S.paused) body += '<div class="pausebox">Partida en pausa</div>';
     const html = '<main class="ph-wrap' + (bare ? ' bare' : '') + '">' + statusBanner() + (bare ? '' : head()) + body + hostBar() + '</main>';
-    if (html !== lastHtml) { lastHtml = html; app.innerHTML = html; }
+    if (html !== lastHtml) {
+      // Con el dedo encima de un botón no se repinta: si el botón desaparece bajo el dedo, la tablet anula el toque.
+      if (touchAt && Date.now() - touchAt < 1500) { repaintLater = true; return; }
+      lastHtml = html; app.innerHTML = html;
+    }
     dibMount();
     paintBar();
   }
@@ -818,39 +933,63 @@
   }
   setInterval(paintBar, 150);
 
+
+  app.addEventListener('pointerdown', (e) => { if (e.target.closest('button')) touchAt = Date.now(); }, true);
+  const touchEnd = () => { if (!touchAt) return; setTimeout(() => { touchAt = 0; if (repaintLater) { repaintLater = false; render(); } }, 400); };
+  document.addEventListener('pointerup', touchEnd, true);
+  document.addEventListener('pointercancel', touchEnd, true);
+  // Los pulsadores de juego (A/B/C/D, pulsador, tarareo) responden al tocar, no al soltar:
+  // en tablet un dedo que se desliza un poco o una pulsación larga anulaba el «click» y la
+  // respuesta no llegaba a la tele.
+  const FAST = '[data-ans],[data-buzz],[data-hum]';
+  let fastAt = 0, fastKey = '';
+  app.addEventListener('pointerdown', (e) => {
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    const b = e.target.closest(FAST);
+    if (!b || b.disabled) return;
+    e.preventDefault();
+    fastKey = keyOf(b); fastAt = Date.now();
+    act(b);
+  });
+  app.addEventListener('contextmenu', (e) => { if (e.target.closest(FAST)) e.preventDefault(); });
+  function keyOf(b) { const d = b.dataset; return d.ans != null ? 'a' + d.ans : d.buzz != null ? 'b' : 'h' + d.hum; }
   app.addEventListener('click', (e) => {
     const b = e.target.closest('button');
     if (!b || b.disabled) return;
+    if (b.matches(FAST) && keyOf(b) === fastKey && Date.now() - fastAt < 1500) return; // ya atendida al tocar
+    act(b);
+  });
+  function act(b) {
     const d = b.dataset;
-    if (d.ans != null) { send({ t: 'answer', choice: Number(d.ans) }); buzz(30); b.classList.add('on'); app.querySelectorAll('[data-ans]').forEach((x) => { x.disabled = true; if (x !== b) x.classList.add('off'); }); }
-    else if (d.vote) { send({ t: 'vote', target: d.vote }); buzz(30); b.classList.add('on'); app.querySelectorAll('[data-vote]').forEach((x) => x.disabled = true); }
+    if (d.ans != null) { sure({ t: 'answer', choice: Number(d.ans) }); buzz(30); b.classList.add('on'); app.querySelectorAll('[data-ans]').forEach((x) => { x.disabled = true; if (x !== b) x.classList.add('off'); }); }
+    else if (d.vote) { sure({ t: 'vote', target: d.vote }); buzz(30); b.classList.add('on'); app.querySelectorAll('[data-vote]').forEach((x) => x.disabled = true); }
     else if (d.rival) { pickRival = d.rival; render(); }
     else if (d.back) { pickRival = null; render(); }
-    else if (d.cat) { send({ t: 'duelPick', rival: pickRival, cat: d.cat }); buzz(30); }
+    else if (d.cat) { sure({ t: 'duelPick', rival: pickRival, cat: d.cat }); buzz(30); }
     else if (d.on) { betOn = d.on; render(); }
     else if (d.amt) { betAmt = Number(d.amt); render(); }
-    else if (d.bet) { if (betOn) { send({ t: 'bet', on: betOn, amt: betAmt }); buzz(30); } }
-    else if (d.cell != null) { send({ t: 'cell', i: Number(d.cell) }); buzz(30); }
-    else if (d.swap != null) { send({ t: 'swap', target: d.swap || null }); buzz(30); }
+    else if (d.bet) { if (betOn) { sure({ t: 'bet', on: betOn, amt: betAmt }); buzz(30); } }
+    else if (d.cell != null) { sure({ t: 'cell', i: Number(d.cell) }); buzz(30); }
+    else if (d.swap != null) { sure({ t: 'swap', target: d.swap || null }); buzz(30); }
     else if (d.selfie && joined) {
-      if (d.selfie === 'off') { profile.pic = null; save(); send({ t: 'pic', pic: null }); lastHtml = ''; render(); }
-      else { onPic = (pic) => { send({ t: 'pic', pic }); lastHtml = ''; render(); }; picker.click(); }
+      if (d.selfie === 'off') { profile.pic = null; save(); sure({ t: 'pic', pic: null }); lastHtml = ''; render(); }
+      else { onPic = (pic) => { sure({ t: 'pic', pic }); lastHtml = ''; render(); }; picker.click(); }
     }
-    else if (d.cmd) send({ t: 'cmd', c: d.cmd });
-    else if (d.level) { send({ t: 'level', level: d.level }); profile.level = d.level; save(); }
-    else if (d.sense) { sensorsOn().then((ok) => send({ t: 'senseReady', ok })); }
+    else if (d.cmd) sure({ t: 'cmd', c: d.cmd });
+    else if (d.level) { sure({ t: 'level', level: d.level }); profile.level = d.level; save(); }
+    else if (d.sense) { b.disabled = true; sensorsOn().then((ok) => { senseAt = Date.now(); sure({ t: 'senseReady', ok }); lastHtml = ''; render(); }); }
     else if (d.risacam) risaCam();
-    else if (d.buzz) { if (Date.now() >= openAt) { send({ t: 'buzz' }); buzz(120); b.disabled = true; b.classList.add('pressed'); } }
-    else if (d.mic) { micOn().then((ok) => { if (ok && S && S.phase === 'karaPrep') { readySent = S.kara.singer.id + S.kara.song; send({ t: 'karaReady', ok: true }); } render(); }); }
-    else if (d.nomic) send({ t: 'karaReady', ok: false });
-    else if (d.vmic) { micOn().then((ok) => { if (S) { micSentFor = S.round + ':' + (S.mic ? S.mic.kind : ''); send({ t: 'micReady', ok }); } render(); }); }
-    else if (d.dib != null) { send({ t: 'dibA', c: Number(d.dib) }); buzz(30); b.classList.add('on'); app.querySelectorAll('[data-dib]').forEach((x) => { x.disabled = true; if (x !== b) x.classList.add('off'); }); }
+    else if (d.buzz) { if (Date.now() >= openAt) { sure({ t: 'buzz' }); buzz(120); b.disabled = true; b.classList.add('pressed'); } }
+    else if (d.mic) { micOn().then((ok) => { if (ok && S && S.phase === 'karaPrep') { readySent = S.kara.singer.id + S.kara.song; sure({ t: 'karaReady', ok: true }); } render(); }); }
+    else if (d.nomic) sure({ t: 'karaReady', ok: false });
+    else if (d.vmic) { b.disabled = true; micOn().then((ok) => { if (S) { micSentFor = S.round + ':' + (S.mic ? S.mic.kind : ''); if (ok) lateAt = Date.now(); sure({ t: 'micReady', ok }); } lastHtml = ''; render(); }); }
+    else if (d.dib != null) { sure({ t: 'dibA', c: Number(d.dib) }); buzz(30); b.classList.add('on'); app.querySelectorAll('[data-dib]').forEach((x) => { x.disabled = true; if (x !== b) x.classList.add('off'); }); }
     else if (d.dibc != null) { dibTool.c = Number(d.dibc); lastHtml = ''; render(); }
     else if (d.dibw != null) { dibTool.w = Number(d.dibw); lastHtml = ''; render(); }
     else if (d.dibundo) dibUndo();
     else if (d.dibclear) dibClear();
-    else if (d.hum != null) { send({ t: 'hum', c: Number(d.hum) }); buzz(30); b.classList.add('on'); app.querySelectorAll('[data-hum]').forEach((x) => { x.disabled = true; if (x !== b) x.classList.add('off'); }); }
-  });
+    else if (d.hum != null) { sure({ t: 'hum', c: Number(d.hum) }); buzz(30); b.classList.add('on'); app.querySelectorAll('[data-hum]').forEach((x) => { x.disabled = true; if (x !== b) x.classList.add('off'); }); }
+  }
 
   if (!code) screenCode();
   else if (profile.name && profile.code === code) connect();
