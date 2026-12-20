@@ -209,6 +209,7 @@ footer a{text-decoration:none}footer a:hover{color:var(--ink)}
 </style>
 <script src="config.js?v=31"></script>
 <script src="tvs.js?v=31"></script>
+<script src="pixel.js?v=1"></script>
 </head>
 <body>
 <header class="nav">
@@ -365,7 +366,7 @@ footer a{text-decoration:none}footer a:hover{color:var(--ink)}
 </section>
 </main>
 
-<footer><div class="wrap"><span>© <span id="year">2026</span> Homerlin Studio · tvshow.es</span><span><a href="./?tv=1">Entrar al plató</a> · <a href="cuenta.html">Mi cuenta</a> · <a href="./?s=">Unirme con un código</a> · <a href="legal.html">Legal y privacidad</a> · <a id="mail" href="mailto:info@homerlin.com">Contacto</a></span></div></footer>
+<footer><div class="wrap"><span>© <span id="year">2026</span> Homerlin Studio · tvshow.es</span><span><a href="./?tv=1">Entrar al plató</a> · <a href="cuenta.html">Mi cuenta</a> · <a href="./?s=">Unirme con un código</a> · <a href="legal.html">Legal y privacidad</a> · <a href="legal.html#cookies" data-cookies>Cookies</a> · <a id="mail" href="mailto:info@homerlin.com">Contacto</a></span></div></footer>
 
 <div class="modal" id="soon" role="dialog" aria-modal="true" aria-labelledby="soonT">
   <div class="modal-box"><div class="ico">🎬</div><h3 id="soonT">¡Ya casi está!</h3><p>La tienda abre en unos días. Guarda esta página: la oferta de lanzamiento de <b data-price="current">19,95 €</b> estará disponible desde el primer día.</p><button class="btn btn-buy" data-close>¡Entendido!</button></div>
@@ -392,7 +393,12 @@ footer a{text-decoration:none}footer a:hover{color:var(--ink)}
     document.querySelectorAll('[data-vat]').forEach(function (el) { el.textContent = (P.vatIncluded === false ? 'IVA no incluido' : 'IVA incluido') + ' · pago único'; });
   }
   paint();
-  if (window.TVS && TVS.on) TVS.settings().then(paint);
+  // Píxel de Meta: la landing es la ficha del producto (solo se envía si se aceptan las cookies).
+  function viewContent() {
+    var P = C.price || {}, offer = P.offerActive !== false && P.offer != null && P.offer < P.regular;
+    if (window.TVSPixel) TVSPixel.track('ViewContent', { content_name: '¿Quién lo sabe? · licencia', content_ids: ['quien-lo-sabe'], content_type: 'product', value: offer ? P.offer : P.regular, currency: P.currency || 'EUR' });
+  }
+  if (window.TVS && TVS.on) TVS.settings().then(paint).then(viewContent, viewContent); else viewContent();
   if (C.contactEmail) document.getElementById('mail').href = 'mailto:' + C.contactEmail;
   document.getElementById('year').textContent = new Date().getFullYear();
 

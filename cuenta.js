@@ -125,6 +125,7 @@
     // Si al registrarse marcó «Quiero recibir novedades», se guarda ahora que ya tiene sesión.
     try { if (localStorage.getItem('tvs-mkt') === '1') { localStorage.removeItem('tvs-mkt'); if (!acc.profile.marketing_ok) { await rpc('set_marketing', { p_ok: true }); acc.profile.marketing_ok = true; } } } catch (x) {}
     if (payRet === 'ok' && !(acc.license && acc.license.active)) return waitPayment();
+    if (payRet === 'ok') { payRet = null; trackPurchase(); } // el webhook llegó antes que la persona
     if (paypalTok) return capturePaypal();
     if (payRet === 'cancelado') { flash = '<div class="msg info">Has cancelado el pago. Puedes intentarlo de nuevo cuando quieras.</div>'; payRet = null; }
     render();
@@ -353,8 +354,25 @@
     try {
       await rpc('save_billing', { p: b });
       var r = await fn('checkout', { provider: provider });
+      if (window.TVSPixel) {
+        TVSPixel.track('InitiateCheckout', Object.assign(pixelData(), { payment_method: provider }));
+        if (TVSPixel.active()) await new Promise(function (ok) { setTimeout(ok, 400); }); // que salga antes de ir a la pasarela
+      }
       location.href = r.url;
     } catch (e) { busy(btn, false); msg(m, errText(e)); }
+  }
+
+  // Píxel de Meta (pixel.js; solo envía si se aceptaron las cookies). Producto único: la licencia.
+  function pixelData() {
+    var pi = priceInfo();
+    return { value: pi.cur, currency: pi.P.currency || 'EUR', content_ids: ['quien-lo-sabe'], content_type: 'product', num_items: 1 };
+  }
+  // Compra confirmada: una sola vez por pedido, aunque se recargue la página (eventID = nº de pedido).
+  function trackPurchase() {
+    if (!window.TVSPixel || !(acc.license && acc.license.active)) return;
+    var id = 'compra-' + (orderId || 'sin-pedido'), k = 'tvs-px-' + id;
+    try { if (localStorage.getItem(k)) return; localStorage.setItem(k, '1'); } catch (e) {}
+    TVSPixel.track('Purchase', pixelData(), id);
   }
 
   // Vuelta de Stripe: el pago se confirma por webhook; esperamos a que la licencia aparezca.
@@ -363,7 +381,7 @@
     for (var i = 0; i < 30; i++) {
       await new Promise(function (r) { setTimeout(r, 2000); });
       acc = await rpc('my_account');
-      if (acc.license && acc.license.active) { payRet = null; flash = '<div class="msg okm">🎉 ¡Pago recibido! Te hemos enviado la confirmación por email.</div>'; return render(); }
+      if (acc.license && acc.license.active) { payRet = null; trackPurchase(); flash = '<div class="msg okm">🎉 ¡Pago recibido! Te hemos enviado la confirmación por email.</div>'; return render(); }
     }
     payRet = null;
     flash = '<div class="msg info">Tu pago se está procesando. En cuanto se confirme, la licencia se activará sola y te llegará un email. Puedes recargar esta página en un minuto.</div>';
@@ -375,6 +393,7 @@
     try {
       await fn('paypal-capture', { token: tok, pedido: orderId });
       acc = await rpc('my_account');
+      trackPurchase();
       flash = '<div class="msg okm">🎉 ¡Pago recibido! Te hemos enviado la confirmación por email.</div>';
     } catch (e) {
       flash = '<div class="msg err">No se ha podido completar el pago con PayPal. No se te ha cobrado nada; puedes intentarlo de nuevo.</div>';
