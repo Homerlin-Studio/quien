@@ -62,22 +62,45 @@
   // ---------- Micrófono del karaoke ----------
   // El tono se calcula aquí mismo; a la tele solo viajan la nota detectada y la puntuación.
   const P = window.QLSPitch;
-  let mic = null, micErr = false, sing = null, readySent = null;
-  function micOn() {
-    if (mic) return Promise.resolve(true);
-    const AC = window.AudioContext || window.webkitAudioContext;
-    if (!AC || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { micErr = true; return Promise.resolve(false); }
-    const ctx = new AC(); // se crea dentro del toque para que iOS lo permita
-    try { ctx.resume(); } catch (e) {}
-    return navigator.mediaDevices.getUserMedia({ audio: { echoCancellation: false, noiseSuppression: false, autoGainControl: false } }).then((stream) => {
-      const src = ctx.createMediaStreamSource(stream), an = ctx.createAnalyser(), mute = ctx.createGain();
-      an.fftSize = 2048; mute.gain.value = 0;
-      src.connect(an); an.connect(mute).connect(ctx.destination);
-      mic = { stream, ctx, an, buf: new Float32Array(2048) };
-      micErr = false;
-      return true;
-    }).catch(() => { micErr = true; try { ctx.close(); } catch (e) {} return false; });
+  let mic = null, micErr = false, sing = null, readySent = null, micBusy = null;
+  // Explica por qué no se ha podido abrir el micrófono (en tablets suele ser el permiso o que otra app lo usa).
+  function micWhy(e) {
+    const n = e && e.name;
+    if (!window.isSecureContext) return 'Abre el juego con https:// para poder usar el micrófono.';
+    if (n === 'NotAllowedError' || n === 'SecurityError') return 'El navegador ha bloqueado el micrófono. Toca el candado o el icono junto a la dirección, permite el micrófono para esta página y vuelve a pulsar el botón.';
+    if (n === 'NotFoundError' || n === 'OverconstrainedError') return 'No encuentro ningún micrófono en este dispositivo.';
+    if (n === 'NotReadableError' || n === 'AbortError') return 'Otra app está usando el micrófono (una llamada, una grabadora…). Ciérrala y vuelve a pulsar el botón.';
+    return 'No he podido usar el micrófono. Revisa el permiso del navegador y prueba otra vez.';
   }
+  const micAsk = (c) => navigator.mediaDevices.getUserMedia({ audio: c });
+  function micOn() {
+    if (mic) { try { if (mic.ctx.state !== 'running') mic.ctx.resume(); } catch (e) {} return Promise.resolve(true); }
+    if (micBusy) return micBusy; // un segundo toque mientras el navegador pregunta el permiso no abre otra petición
+    const AC = window.AudioContext || window.webkitAudioContext;
+    if (!AC || !navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) { micErr = micWhy(null); return Promise.resolve(false); }
+    let ctx = null;
+    try { ctx = new AC(); ctx.resume(); } catch (e) {} // se crea dentro del toque para que iOS lo permita
+    micBusy = micAsk({ echoCancellation: false, noiseSuppression: false, autoGainControl: false })
+      // Algunas tablets rechazan esas opciones: se reintenta con el micrófono tal cual.
+      .catch((e) => (e && (e.name === 'OverconstrainedError' || e.name === 'TypeError') ? micAsk(true) : Promise.reject(e)))
+      .then((stream) => {
+        if (!ctx || ctx.state === 'closed') ctx = new AC();
+        const src = ctx.createMediaStreamSource(stream), an = ctx.createAnalyser(), mute = ctx.createGain();
+        an.fftSize = 2048; mute.gain.value = 0;
+        src.connect(an); an.connect(mute).connect(ctx.destination);
+        mic = { stream, ctx, an, buf: new Float32Array(2048) };
+        // Si el sistema corta el micrófono (bloqueo de pantalla, llamada…), se vuelve a ofrecer el botón.
+        stream.getAudioTracks().forEach((t) => t.addEventListener('ended', () => { if (mic && mic.stream === stream) { micOff(); lastHtml = ''; render(); } }));
+        try { ctx.resume(); } catch (e) {} // iOS/iPadOS a veces deja el audio en pausa tras conceder el permiso
+        micErr = false;
+        return true;
+      })
+      .catch((e) => { micErr = micWhy(e); try { ctx && ctx.close(); } catch (x) {} return false; })
+      .finally(() => { micBusy = null; });
+    return micBusy;
+  }
+  // Con el audio en pausa el nivel sale a cero y parece que no oye: cualquier toque lo reanuda.
+  document.addEventListener('pointerup', () => { if (mic && mic.ctx.state !== 'running') { try { mic.ctx.resume(); } catch (e) {} } }, true);
   function micOff() {
     if (!mic) return;
     try { mic.stream.getTracks().forEach((t) => t.stop()); mic.ctx.close(); } catch (e) {}
@@ -119,12 +142,25 @@
   }
 
   // ---------- Retos de voz: eco, nota aguantada y ascensor ----------
-  let micSentFor = null, eco = null, nota = null, asc = null, cal = null;
+  let micSentFor = null, eco = null, nota = null, asc = null, cal = null, lateAt = 0;
+  // Vista del reto de voz en curso y si a este jugador aún le queda turno por jugar.
+  const VOICE_END = { 11: 'ecoWinner', 12: 'notaResult', 13: 'ascResult' }, VOICE_PRE = { 11: 'eco', 12: 'nota', 13: 'asc' };
+  function voiceView() {
+    if (!S || !VOICE_PRE[S.round] || !S.phase.startsWith(VOICE_PRE[S.round]) || S.phase === VOICE_END[S.round]) return null;
+    const V = S.round === 11 ? S.eco : S.round === 12 ? S.nota : S.asc;
+    if (!V) return null;
+    const played = S.round === 11 ? !!V.played : S.round === 12 ? V.mySecs != null : !!V.mine;
+    const playing = S.round === 11 ? !!V.mine : !!V.playing;
+    return { V, played, playing, pending: !played && !playing };
+  }
   function voiceState() {
+    const VV = voiceView();
+    // Micrófono activado tarde (o tras reconectar): la tele lo pone al final de la cola.
+    if (VV && mic && VV.pending && Date.now() - lateAt > 4000) { lateAt = Date.now(); send({ t: 'micReady', ok: true }); }
     if (S.phase === 'micPrep' && S.mic) {
       deadlineFor(S.mic.remain, 25000);
-      const key = S.round + ':' + S.mic.kind;
-      if (mic && micSentFor !== key && S.mic.ready !== 'ok') { micSentFor = key; send({ t: 'micReady', ok: true }); }
+      // Se reenvía cada pocos segundos hasta que la tele lo confirma, por si se pierde un mensaje.
+      if (mic && S.mic.ready !== 'ok' && Date.now() - lateAt > 3000) { lateAt = Date.now(); micSentFor = S.round + ':' + S.mic.kind; send({ t: 'micReady', ok: true }); }
     }
     const E = S.eco;
     if (S.phase === 'ecoSing' && E && E.melody && E.startIn != null && (!eco || eco.take !== E.take)) {
@@ -690,7 +726,7 @@
       else if (!mic) {
         body = '<section class="block center"><div class="kicker">El karaoke</div><h2 class="huge">¡Te toca cantar!</h2><p class="song-name">«' + esc(K.title) + '»</p>' +
           (ph === 'karaPrep' ? tbar : '') +
-          (micErr ? '<p class="warn-t">No he podido usar el micrófono. Revisa el permiso del navegador y prueba otra vez.</p>' : '') +
+          (micErr ? '<p class="warn-t">' + esc(micErr) + '</p>' : '') +
           '<button class="big go" data-mic="1">Activar micrófono</button>' +
           (micErr && ph === 'karaPrep' ? '<button class="link" data-nomic="1">Pasar turno</button>' : '') +
           '<p class="muted">Tu voz no sale del móvil: solo se envían las notas que cantas y la puntuación.</p></section>';
@@ -705,7 +741,7 @@
       const ok = S.mic.ready === 'ok' && mic;
       body = '<section class="block center"><div class="kicker">' + esc(QLS.ROUNDS[S.round] ? QLS.ROUNDS[S.round].name : '') + '</div>' +
         (ok ? '<h2 class="huge">Micrófono listo</h2><div class="meter"><i id="lvl"></i></div><p>Tenlo cerca de la boca durante la prueba.</p>'
-          : '<h2 class="huge">Activa el micrófono</h2>' + tbar + (micErr ? '<p class="warn-t">No he podido usar el micrófono. Revisa el permiso del navegador y prueba otra vez.</p>' : '') +
+          : '<h2 class="huge">Activa el micrófono</h2>' + tbar + (micErr ? '<p class="warn-t">' + esc(micErr) + '</p>' : '') +
             '<button class="big go" data-vmic="1">Activar micrófono</button>') +
         '<p class="muted">Tu voz no sale del móvil: solo se envían los resultados.</p></section>';
     } else if (ph === 'humPrep' || ph === 'humPlay' || ph === 'humReveal') {
@@ -726,6 +762,15 @@
             '<button class="pad-btn' + (done && H.answer === i ? ' on' : '') + (done && H.answer !== i ? ' off' : '') + '" data-hum="' + i + '" style="--oc:' + OPT_COLORS[i] + '"' + (done || S.paused ? ' disabled' : '') + '>' + LETTERS[i] + '</button>').join('') +
           '</div><p class="sent">' + (done ? 'Respuesta enviada' : 'Las canciones están en la tele') + '</p></section>';
       }
+    } else if (voiceView() && !mic && voiceView().pending) {
+      const VV = voiceView();
+      body = '<section class="block center"><div class="kicker">' + esc(QLS.ROUNDS[S.round] ? QLS.ROUNDS[S.round].name : '') + '</div>' +
+        '<h2 class="huge">' + (VV.V.inGame ? 'Activa el micrófono' : '¿Te apuntas?') + '</h2>' +
+        '<p>' + (VV.V.inGame ? 'Lo necesitas para jugar tu turno.' : 'Activa el micrófono y entras al final de la cola.') + '</p>' +
+        (micErr ? '<p class="warn-t">' + esc(micErr) + '</p>' : '') +
+        '<button class="big go" data-vmic="1">Activar micrófono</button><p class="muted">Tu voz no sale del móvil: solo se envían los resultados.</p></section>';
+    } else if (voiceView() && !voiceView().V.inGame && voiceView().pending) {
+      body = wait('Micrófono listo', 'Entras al final de la cola. Espera tu turno.');
     } else if (ph.startsWith('eco')) {
       const E = S.eco || {};
       if (ph === 'ecoWinner') { const r = E.res; body = wait(r ? r.pos + 'º · ' + r.n + ' notas' : 'Fin del eco', r ? '+' + r.pts + ' puntos' : ''); }
@@ -843,7 +888,7 @@
     else if (d.buzz) { if (Date.now() >= openAt) { send({ t: 'buzz' }); buzz(120); b.disabled = true; b.classList.add('pressed'); } }
     else if (d.mic) { micOn().then((ok) => { if (ok && S && S.phase === 'karaPrep') { readySent = S.kara.singer.id + S.kara.song; send({ t: 'karaReady', ok: true }); } render(); }); }
     else if (d.nomic) send({ t: 'karaReady', ok: false });
-    else if (d.vmic) { micOn().then((ok) => { if (S) { micSentFor = S.round + ':' + (S.mic ? S.mic.kind : ''); send({ t: 'micReady', ok }); } render(); }); }
+    else if (d.vmic) { b.disabled = true; micOn().then((ok) => { if (S) { micSentFor = S.round + ':' + (S.mic ? S.mic.kind : ''); if (ok) lateAt = Date.now(); send({ t: 'micReady', ok }); } lastHtml = ''; render(); }); }
     else if (d.dib != null) { send({ t: 'dibA', c: Number(d.dib) }); buzz(30); b.classList.add('on'); app.querySelectorAll('[data-dib]').forEach((x) => { x.disabled = true; if (x !== b) x.classList.add('off'); }); }
     else if (d.dibc != null) { dibTool.c = Number(d.dibc); lastHtml = ''; render(); }
     else if (d.dibw != null) { dibTool.w = Number(d.dibw); lastHtml = ''; render(); }

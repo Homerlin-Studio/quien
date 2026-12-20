@@ -773,10 +773,24 @@
   const VOICE = [11, 12, 13];
   function micNext() { G.mic = { kind: G.round, ready: {} }; setPhase('micPrep', 25000, micGo); }
   function micReady(p, ok) {
-    if (G.phase !== 'micPrep' || !G.mic || G.mic.ready[p.id] === 'ok') return;
+    if (G.phase !== 'micPrep') { if (ok) voiceLate(p); return; }
+    if (!G.mic || G.mic.ready[p.id] === 'ok') return;
     G.mic.ready[p.id] = ok ? 'ok' : 'no';
     render(); sync();
-    if (online().every((x) => G.mic.ready[x.id])) setTimeout(() => { if (G.phase === 'micPrep' && !G.paused) endPhase(); }, 800);
+    // Solo se adelanta si TODOS lo tienen activado: a quien le ha fallado se le deja reintentar hasta el final.
+    if (online().every((x) => G.mic.ready[x.id] === 'ok')) setTimeout(() => { if (G.phase === 'micPrep' && !G.paused) endPhase(); }, 800);
+  }
+  // Reto de voz ya empezado: quien active el micrófono tarde (o vuelva tras perder la conexión
+  // y saltarse su turno) entra al final de la cola, en vez de quedarse sin jugar.
+  const VOICE_END = { 11: 'ecoWinner', 12: 'notaResult', 13: 'ascResult' }, VOICE_PRE = { 11: 'eco', 12: 'nota', 13: 'asc' };
+  function voiceLate(p) {
+    const X = G.round === 11 ? G.eco : G.round === 12 ? G.nota : G.round === 13 ? G.asc : null;
+    if (!X || !G.phase.startsWith(VOICE_PRE[G.round]) || G.phase === VOICE_END[G.round]) return;
+    const done = G.round === 11 ? X.done.includes(p.id) : X.res[p.id] != null;
+    if (done || X.cur === p.id || X.order.slice(X.i + 1).includes(p.id)) return;
+    if (!X.players.includes(p.id)) X.players.push(p.id);
+    X.order.push(p.id);
+    render(); sync();
   }
   function micGo() {
     G.onEnd = null;
