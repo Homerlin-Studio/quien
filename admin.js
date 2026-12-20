@@ -117,7 +117,8 @@
       (s.suspicious ? '<div class="msg info">Hay ' + s.suspicious + ' cuenta(s) que han activado muchas pantallas este mes (posible cuenta compartida). <button class="link" id="goSus">Verlas</button></div>' : '') +
       '<div class="card"><h3>Uso del plan gratuito</h3><p class="small muted">Si algo pasa del 80 %, se envía un aviso a ' + esc(C.contactEmail || 'info@homerlin.com') + ' cada día que siga así (como mucho cada 3 días).</p>' +
       bar('Base de datos (Supabase)', u.db_bytes, u.db_limit_bytes, mb) + bar('Usuarios activos del mes (Supabase)', u.mau, u.mau_limit) +
-      bar('Correos hoy (Resend, aprox.)', u.emails_today, u.emails_day_limit) + bar('Correos del mes (Resend, aprox.)', u.emails_month, u.emails_month_limit) +
+      '<div style="margin:0 0 14px"><div class="row" style="justify-content:space-between"><b>Correos por Piensa Solutions (SMTP)</b><span class="muted small">' + (u.smtp_today || 0) + ' hoy · ' + (u.smtp_month || 0) + ' este mes</span></div><p class="small muted" style="margin:4px 0 0">Es el envío principal. No cuenta para el límite de Resend.</p></div>' +
+      bar('Correos hoy por Resend (respaldo)', u.emails_today, u.emails_day_limit) + bar('Correos del mes por Resend (respaldo)', u.emails_month, u.emails_month_limit) +
       '<p class="small muted">El tráfico de Supabase (5 GB al mes) apenas se usa: el juego se sirve desde GitHub Pages y solo pasan por Supabase las comprobaciones de licencia.</p></div>';
     var gi = $('#goInv'); if (gi) gi.onclick = function () { ordersFilter = 'sin_factura'; go('pedidos'); };
     var gs = $('#goSus'); if (gs) gs.onclick = function () { usersFilter = 'sospechosos'; go('usuarios'); };
