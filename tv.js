@@ -655,9 +655,11 @@
   function senseNext() { setPhase('sensePrep', 20000, senseGo); }
   function senseReady(p, ok) {
     if (G.phase !== 'sensePrep' || !G.sense) return;
+    if (G.sense.ready[p.id] === 'ok') return;
     G.sense.ready[p.id] = ok ? 'ok' : 'no';
     render(); sync();
-    if (online().every((x) => G.sense.ready[x.id])) setTimeout(() => { if (G.phase === 'sensePrep' && !G.paused) endPhase(); }, 800);
+    // Igual que con el micrófono: a quien le falla se le deja reintentar hasta el final.
+    if (online().every((x) => G.sense.ready[x.id] === 'ok')) setTimeout(() => { if (G.phase === 'sensePrep' && !G.paused) endPhase(); }, 800);
   }
   function senseGo() {
     G.onEnd = null;

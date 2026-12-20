@@ -15,6 +15,7 @@
   const save = () => { try { store.setItem('qls-profile', JSON.stringify(profile)); } catch (e) {} };
 
   let lastHtml = '', net = null, S = null, status = 'idle', joined = false, deadline = 0, total = 1;
+  let touchAt = 0, repaintLater = false; // toque en curso sobre un botón (ver render)
   let finalAt = 0;
   let pickRival = null, betOn = null, betAmt = 50; // elecciones locales antes de enviar
 
@@ -88,7 +89,7 @@
         const src = ctx.createMediaStreamSource(stream), an = ctx.createAnalyser(), mute = ctx.createGain();
         an.fftSize = 2048; mute.gain.value = 0;
         src.connect(an); an.connect(mute).connect(ctx.destination);
-        mic = { stream, ctx, an, buf: new Float32Array(2048) };
+        mic = { stream, ctx, an, buf: new Float32Array(2048), k: 0, gate: null, lvls: [] };
         // Si el sistema corta el micrófono (bloqueo de pantalla, llamada…), se vuelve a ofrecer el botón.
         stream.getAudioTracks().forEach((t) => t.addEventListener('ended', () => { if (mic && mic.stream === stream) { micOff(); lastHtml = ''; render(); } }));
         try { ctx.resume(); } catch (e) {} // iOS/iPadOS a veces deja el audio en pausa tras conceder el permiso
@@ -110,8 +111,14 @@
     if (!mic) return;
     mic.an.getFloatTimeDomainData(mic.buf);
     const lv = P.rms(mic.buf);
+    // Ruido de fondo de los últimos 10 s (percentil 10): el umbral de voz se adapta a cada micrófono,
+    // porque sin control de ganancia hay móviles que captan la voz muy flojita. Mientras se canta no se
+    // recalcula (la propia voz no cuenta como ruido) y nunca es más exigente que el umbral fijo de antes.
+    const singing = S && ['ecoSing', 'notaSing', 'ascPlay', 'ascCal', 'karaSing'].includes(S.phase);
+    if (!singing) { mic.lvls.push(lv); if (mic.lvls.length > 200) mic.lvls.shift(); }
+    if (mic.lvls.length && (!(++mic.k % 10) || mic.gate == null) && !singing) { const so = mic.lvls.slice().sort((a, b) => a - b); mic.gate = Math.max(0.003, Math.min(0.012, so[Math.floor(so.length / 10)] * 3)); }
     const meter = document.getElementById('lvl');
-    if (meter) meter.style.width = Math.min(100, Math.round(lv * 900)) + '%';
+    if (meter) meter.style.width = Math.min(100, Math.round(lv / ((mic.gate || 0.012) * 5) * 100)) + '%';
     voiceTick(lv);
     if (!sing) return;
     const song = sing.song, s = (Date.now() - sing.t0) / 1000 - song.countIn * song.spb;
@@ -189,14 +196,20 @@
   }
   function calStep() { if (!cal) return 0; const f = (Date.now() - cal.start) / Math.max(1, cal.end - cal.start); return f < 0.08 ? 0 : f < 0.46 ? 1 : f < 0.54 ? 0 : f < 0.95 ? 2 : 3; }
   // Se llama 20 veces por segundo desde el bucle del micrófono.
+  const NOTE_ES = ['Do', 'Do#', 'Re', 'Re#', 'Mi', 'Fa', 'Fa#', 'Sol', 'Sol#', 'La', 'La#', 'Si'];
+  const noteName = (m) => NOTE_ES[((Math.round(m) % 12) + 12) % 12];
   function voiceTick(lv) {
     if (!mic || !S) return;
     const now = Date.now();
-    const pitchNow = () => (lv > 0.006 ? P.yin(mic.buf, mic.ctx.sampleRate) : null);
+    const G = mic.gate || 0.012, loud = lv > G;
+    const pitchNow = () => (lv > G * 0.6 ? P.yin(mic.buf, mic.ctx.sampleRate, 75, 1000, 0.2) : null);
+    // Lo que está oyendo el móvil, para que el jugador sepa si le capta (o si tiene que acercarse).
+    const hd = document.getElementById('heard');
+    if (hd) { const f0 = loud ? pitchNow() : null; hd.textContent = f0 ? 'Te oigo: ' + noteName(P.toMidi(f0)) : lv > G * 0.6 ? 'Te oigo… canta una nota limpia' : 'No te oigo: acerca el móvil a la boca'; hd.className = 'heard' + (f0 ? ' on' : ''); }
     if (eco && !eco.sent && S.phase === 'ecoSing' && now >= eco.t0) {
       // Detección nota a nota: un tramo de voz estable de 0,25 s es una nota; se compara con la de la melodía
       // (da igual la octava, margen de un semitono). Para la siguiente hay que cortar la voz o cambiar de nota.
-      const f = lv > 0.012 ? pitchNow() : null, m = f ? P.toMidi(f) : null;
+      const f = loud ? pitchNow() : null, m = f ? P.toMidi(f) : null;
       const med = (a) => a.slice().sort((x, y) => x - y)[a.length >> 1];
       const sg = eco.seg;
       if (m != null && sg && Math.abs(m - med(sg.ms)) < 1) { sg.ms.push(m); eco.gap = 0; }
@@ -217,7 +230,7 @@
     }
     if (nota && !nota.done && S.phase === 'notaSing' && now >= nota.t0) {
       const f = pitchNow(), dt = nota.last ? Math.min(0.2, (now - nota.last) / 1000) : 0.05; nota.last = now;
-      const on = !!f && lv > 0.012 && P.fold(P.toMidi(f), nota.target) <= 1.0;
+      const on = !!f && loud && P.fold(P.toMidi(f), nota.target) <= 1.0;
       nota.on = on;
       const t = (now - nota.t0) / 1000;
       if (!nota.started) { if (on) nota.started = true; else if (t > 5) nota.done = true; }
@@ -237,7 +250,7 @@
     if (asc && S.phase === 'ascPlay') {
       const f = pitchNow();
       // Mediana de las 3 últimas lecturas: quita saltos sueltos del detector de tono.
-      const raw = f && lv > 0.012 ? Math.max(0, Math.min(1, (P.toMidi(f) - asc.lo) / (asc.hi - asc.lo))) : null;
+      const raw = f && loud ? Math.max(0, Math.min(1, (P.toMidi(f) - asc.lo) / (asc.hi - asc.lo))) : null;
       if (raw == null) { asc.hist = []; asc.target = null; }
       else { asc.hist = asc.hist.concat([raw]).slice(-3); asc.target = asc.hist.slice().sort((a, b) => a - b)[asc.hist.length >> 1]; }
     }
@@ -304,15 +317,27 @@
     if (v > motMax) motMax = v;
   }
   function onOrient(e) { gotEvent = true; if (e.beta != null) ori = { b: e.beta, g: e.gamma || 0 }; }
+  let senseErr = '', senseAt = 0;
   function sensorsOn() {
-    const asks = [];
-    try { if (window.DeviceMotionEvent && DeviceMotionEvent.requestPermission) asks.push(DeviceMotionEvent.requestPermission()); } catch (e) {}
-    try { if (window.DeviceOrientationEvent && DeviceOrientationEvent.requestPermission) asks.push(DeviceOrientationEvent.requestPermission()); } catch (e) {}
-    return Promise.all(asks).then((r) => {
-      if (r.some((x) => x !== 'granted')) return false;
+    const ask = (E) => { try { return E && E.requestPermission ? E.requestPermission() : Promise.resolve('granted'); } catch (e) { return Promise.reject(e); } };
+    // En iPad/iPhone un único permiso cubre movimiento y orientación. Se pide el de movimiento dentro del toque;
+    // si la segunda petición la rechaza el navegador (por no venir del toque), no tumba la primera.
+    const pm = ask(window.DeviceMotionEvent), po = ask(window.DeviceOrientationEvent).catch(() => 'granted');
+    // Chrome para Android también tiene requestPermission y puede contestar «prompt» aunque los datos lleguen bien:
+    // lo que decide es si llegan datos de movimiento, no la respuesta.
+    return Promise.all([pm.catch(() => 'error'), po]).then(([r]) => {
       if (!sensOn) { addEventListener('devicemotion', onMotion); addEventListener('deviceorientation', onOrient); sensOn = true; }
-      return true;
-    }).catch(() => false);
+      const t0 = Date.now();
+      return new Promise((res) => { (function chk() {
+        if (gotEvent) { senseErr = ''; res(true); }
+        else if (Date.now() - t0 > 2000) {
+          senseErr = r === 'denied' ? 'El navegador ha bloqueado el sensor de movimiento. Ve a los ajustes del navegador, permite «Movimiento» para esta página (en iPad: cierra la pestaña, vuelve a abrir el juego y pulsa «Permitir») y prueba otra vez.'
+            : r === 'error' ? 'El navegador no ha dejado pedir el permiso del sensor. Vuelve a pulsar el botón.'
+            : 'Este dispositivo no envía datos de movimiento: puede que no tenga el sensor o que el navegador lo tenga desactivado en sus ajustes.';
+          res(false);
+        } else setTimeout(chk, 100);
+      })(); });
+    });
   }
   // Movimiento: cada 0,1 s se manda a la tele el pico de aceleración.
   setInterval(() => {
@@ -451,6 +476,8 @@
         dibState(prev);
         if (S.phase === 'humPlay' && S.hum) deadlineFor(S.hum.remain, 30000);
         if (S.phase === 'humPlay' && S.hum && S.hum.isHummer && (!prev || prev.phase !== 'humPlay')) buzz([100, 60, 100]);
+        // Si el «sensor listo» se pierde por el camino, se reenvía hasta que la tele lo confirma.
+        if (S.sense && S.phase === 'sensePrep' && sensOn && gotEvent && S.sense.ready !== 'ok' && Date.now() - senseAt > 3000) { senseAt = Date.now(); send({ t: 'senseReady', ok: true }); }
         if (S.sense) { if (S.phase === 'sensePrep') deadlineFor(S.sense.remain, 20000); pulsoState(); if (S.phase === 'pulsoPlay' && S.pulso) deadlineFor(S.pulso.remain, 30000); }
         if (S.phase === 'statFreeze' && (!prev || prev.phase !== 'statFreeze') && S.stat && S.stat.alive) buzz([200, 80, 200]);
         render();
@@ -680,7 +707,7 @@
       const r = S.sense.ready;
       body = '<section class="block center"><div class="kicker">' + (S.sense.kind === 8 ? 'Las estatuas' : 'Pulso de cirujano') + '</div>' +
         (r === 'ok' ? '<h2 class="huge">Sensor listo</h2><p>' + (S.sense.kind === 8 ? 'Sujeta bien el móvil: vas a bailar con él.' : 'Sujeta el móvil plano, como una bandeja.') + '</p>'
-          : '<h2 class="huge">Activa el sensor</h2>' + tbar + (r === 'no' ? '<p class="warn-t">No he podido usar el sensor de movimiento. Prueba otra vez.</p>' : '') +
+          : '<h2 class="huge">Activa el sensor</h2>' + tbar + (r === 'no' ? '<p class="warn-t">' + esc(senseErr || 'No he podido usar el sensor de movimiento. Prueba otra vez.') + '</p>' : '') +
             '<button class="big go" data-sense="1">Activar sensor</button><p class="muted">Solo se usa el movimiento del móvil durante esta prueba.</p>') +
         '<p class="muted">Agárralo con firmeza o con la correa: no lo sueltes.</p></section>';
     } else if (ph === 'statCount' || ph === 'statDance' || ph === 'statFreeze' || ph === 'statResult' || ph === 'statWinner') {
@@ -781,7 +808,7 @@
       else if (ph === 'ecoSing') {
         if (!mic) body = wait('Sin micrófono', 'Activa el micrófono para seguir jugando.');
         else if (eco && eco.sent) body = wait('¡Hecho!', 'Mira la tele…');
-        else { bare = true; body = '<section class="block center sing"><div class="kicker">El eco · ' + E.n + ' notas</div><div class="cd" id="ecd">Nota 1</div><div class="eco-dots ph" id="edots">' + '<i></i>'.repeat(E.n) + '</div><div class="meter"><i id="lvl"></i></div><p class="muted">Canta nota a nota, separándolas: «la… la… la…». Da igual la octava.</p></section>'; }
+        else { bare = true; body = '<section class="block center sing"><div class="kicker">El eco · ' + E.n + ' notas</div><div class="cd" id="ecd">Nota 1</div><div class="eco-dots ph" id="edots">' + '<i></i>'.repeat(E.n) + '</div><div class="meter"><i id="lvl"></i></div><div class="heard" id="heard"></div><p class="muted">Canta nota a nota, separándolas: «la… la… la…». Da igual la octava.</p></section>'; }
       } else {
         body = E.ok ? wait('¡Perfecto! ' + E.good + ' de ' + E.n, E.more ? 'Siguiente: ' + (E.n + 1) + ' notas' : '¡Melodía más larga completada!')
           : wait((E.good || 0) + ' de ' + E.n + ' notas', 'Había que acertarlas todas. Te quedas en ' + (E.best || 0) + ' notas.');
@@ -796,7 +823,7 @@
       else if (ph === 'notaListen') body = '<section class="block center"><div class="kicker">Aguanta la nota</div><h2 class="huge">¡Escucha la nota!</h2><p>Cuando acabe, cántala y aguántala sin desafinar.</p></section>';
       else if (ph === 'notaSing') {
         if (nota && nota.done) body = wait(secs(nota.secs) + ' segundos', 'Mira la tele…');
-        else { bare = true; body = '<section class="block center sing"><div class="kicker">Aguanta la nota</div><div class="nst" id="nst">¡Canta la nota!</div><div class="cd" id="nsecs">0,0 s</div><div class="meter"><i id="lvl"></i></div><p class="muted">Da igual la octava. Si paras o desafinas más de medio segundo, se acaba.</p></section>'; }
+        else { bare = true; body = '<section class="block center sing"><div class="kicker">Aguanta la nota</div><div class="nst" id="nst">¡Canta la nota!</div><div class="cd" id="nsecs">0,0 s</div><div class="meter"><i id="lvl"></i></div><div class="heard" id="heard"></div><p class="muted">Da igual la octava. Si paras o desafinas más de medio segundo, se acaba.</p></section>'; }
       } else body = wait(N.mySecs != null ? secs(N.mySecs) + ' segundos' : 'Mira la tele', '');
     } else if (ph.startsWith('asc')) {
       const Q = S.asc || {};
@@ -806,7 +833,7 @@
       else if (!Q.playing) body = Q.mine ? wait('Tu tiempo: ' + tm(Q.mine), 'Ahora le toca a ' + esc(Q.turn) + '.') : wait('Le toca a ' + esc(Q.turn), 'Espera tu turno.');
       else if (ph === 'ascTurn') body = '<section class="block center"><div class="kicker">El ascensor</div><h2 class="huge">¡Te toca!</h2><p>Primero calibramos tu voz. Ten el móvil cerca de la boca.</p></section>';
       else if (ph === 'ascShow') body = wait(tm(Q.mine), 'Mira la tele…');
-      else if (ph === 'ascCal') body = '<section class="block center"><div class="kicker">El ascensor · calibración</div><h2 class="huge cal" id="calt">Prepárate…</h2><div class="meter"><i id="lvl"></i></div><p class="muted">Así la bola se adapta a tu voz, sea grave o aguda.</p></section>';
+      else if (ph === 'ascCal') body = '<section class="block center"><div class="kicker">El ascensor · calibración</div><h2 class="huge cal" id="calt">Prepárate…</h2><div class="meter"><i id="lvl"></i></div><div class="heard" id="heard"></div><p class="muted">Así la bola se adapta a tu voz, sea grave o aguda.</p></section>';
       else if (ph === 'ascPlay') { bare = true; body = '<section class="asc-ph">' + '<canvas id="acv" width="640" height="760"></canvas><p class="muted">Aguda: sube · Grave: baja · Silencio: se queda quieta</p></section>'; }
       else { const r = Q.res; body = wait(r ? r.pos + 'º' + (r.time != null ? ' · ' + r.time.toFixed(1).replace('.', ',') + ' s' : '') : 'Fin', r ? '+' + r.pts + ' puntos' : ''); }
     } else if (ph.startsWith('dib') && S.dib) {
@@ -848,7 +875,11 @@
     }
     if (S.paused) body += '<div class="pausebox">Partida en pausa</div>';
     const html = '<main class="ph-wrap' + (bare ? ' bare' : '') + '">' + statusBanner() + (bare ? '' : head()) + body + hostBar() + '</main>';
-    if (html !== lastHtml) { lastHtml = html; app.innerHTML = html; }
+    if (html !== lastHtml) {
+      // Con el dedo encima de un botón no se repinta: si el botón desaparece bajo el dedo, la tablet anula el toque.
+      if (touchAt && Date.now() - touchAt < 1500) { repaintLater = true; return; }
+      lastHtml = html; app.innerHTML = html;
+    }
     dibMount();
     paintBar();
   }
@@ -863,6 +894,11 @@
   }
   setInterval(paintBar, 150);
 
+
+  app.addEventListener('pointerdown', (e) => { if (e.target.closest('button')) touchAt = Date.now(); }, true);
+  const touchEnd = () => { if (!touchAt) return; setTimeout(() => { touchAt = 0; if (repaintLater) { repaintLater = false; render(); } }, 400); };
+  document.addEventListener('pointerup', touchEnd, true);
+  document.addEventListener('pointercancel', touchEnd, true);
   app.addEventListener('click', (e) => {
     const b = e.target.closest('button');
     if (!b || b.disabled) return;
@@ -883,7 +919,7 @@
     }
     else if (d.cmd) send({ t: 'cmd', c: d.cmd });
     else if (d.level) { send({ t: 'level', level: d.level }); profile.level = d.level; save(); }
-    else if (d.sense) { sensorsOn().then((ok) => send({ t: 'senseReady', ok })); }
+    else if (d.sense) { b.disabled = true; sensorsOn().then((ok) => { senseAt = Date.now(); send({ t: 'senseReady', ok }); lastHtml = ''; render(); }); }
     else if (d.risacam) risaCam();
     else if (d.buzz) { if (Date.now() >= openAt) { send({ t: 'buzz' }); buzz(120); b.disabled = true; b.classList.add('pressed'); } }
     else if (d.mic) { micOn().then((ok) => { if (ok && S && S.phase === 'karaPrep') { readySent = S.kara.singer.id + S.kara.song; send({ t: 'karaReady', ok: true }); } render(); }); }

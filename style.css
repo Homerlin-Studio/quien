@@ -392,6 +392,8 @@ html.phone .song-name{font-size:22px;font-weight:900;margin:4px 0 16px}
 html.phone .warn-t{color:#ffb3bb;font-weight:800}
 html.phone .meter{height:18px;border-radius:9px;background:rgba(255,255,255,.1);overflow:hidden;margin:18px 0}
 html.phone .meter i{display:block;height:100%;width:0;background:linear-gradient(90deg,var(--turq),#7dff9a,var(--gold));transition:width .06s}
+html.phone .heard{min-height:1.4em;font-size:19px;font-weight:800;color:rgba(255,255,255,.55);margin:-6px 0 10px}
+html.phone .heard.on{color:#7dff9a}
 html.phone .sing{padding-top:40px}
 html.phone .cd{font-family:var(--disp);font-size:84px;color:var(--gold);line-height:1;margin:16px 0}
 html.phone .live-lab{font-weight:800;color:var(--muted);margin-top:10px}
