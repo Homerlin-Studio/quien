@@ -252,6 +252,8 @@ html.tv body{overflow:hidden;background:#000}
 
 /* =================== MÓVIL =================== */
 html.phone body{min-height:100%;background:radial-gradient(ellipse at 50% -10%,#24318a 0%,transparent 55%),linear-gradient(180deg,#070b1e,#120b30);background-attachment:fixed}
+/* Sin zoom por doble toque ni menú de pulsación larga en los botones: en tablet se tragaban pulsaciones */
+html.phone button{touch-action:manipulation;-webkit-tap-highlight-color:transparent;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
 html.phone .ph-wrap{max-width:520px;margin:0 auto;padding:max(16px,env(safe-area-inset-top)) 18px calc(110px + env(safe-area-inset-bottom));min-height:100vh}
 html.phone .ph-wrap.center{display:flex;flex-direction:column;justify-content:center;text-align:center}
 html.phone .logo.small{font-size:46px;text-align:center;margin:18px 0 22px;transform:rotate(-2deg);text-shadow:0 3px 0 var(--coral),0 6px 0 var(--coral2),0 0 40px rgba(255,210,63,.35)}

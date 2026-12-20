@@ -20,6 +20,8 @@
   let pickRival = null, betOn = null, betAmt = 50; // elecciones locales antes de enviar
 
   function send(m) { net && net.send(m); }
+  // Pulsaciones y decisiones: se reenvían hasta que la tele confirma que las ha recibido.
+  function sure(m) { if (net) { if (net.sendSure) net.sendSure(m); else net.send(m); } }
 
   // ---------- Selfie ----------
   // Abre la cámara frontal (o la galería), recorta al centro y lo reduce a 160x160 en JPEG (~8 KB).
@@ -131,7 +133,7 @@
     if (cd) cd.textContent = s < 0 ? Math.ceil(-s / song.spb) : s > song.dur ? '¡Hecho!' : '¡Canta!';
     if (s > song.dur + 0.4 && !sing.sent) {
       sing.sent = true;
-      send({ t: 'karaScore', take: sing.take, score: sing.scorer.score(), pct: Math.round(sing.scorer.pct() * 1000) / 1000 });
+      sure({ t: 'karaScore', take: sing.take, score: sing.scorer.score(), pct: Math.round(sing.scorer.pct() * 1000) / 1000 });
     }
   }
   setInterval(micTick, 50);
@@ -140,7 +142,7 @@
     if (S.round !== 6 || !K) { if (![11, 12, 13].includes(S.round)) micOff(); readySent = null; return; }
     if (S.phase === 'karaPrep') deadlineFor(K.remain, 25000);
     if (!K.isSinger) { if (sing) sing = null; return; }
-    if (S.phase === 'karaPrep' && mic && readySent !== K.singer.id + K.song) { readySent = K.singer.id + K.song; send({ t: 'karaReady', ok: true }); }
+    if (S.phase === 'karaPrep' && mic && readySent !== K.singer.id + K.song) { readySent = K.singer.id + K.song; sure({ t: 'karaReady', ok: true }); }
     if (S.phase === 'karaSing' && K.startIn != null && (!sing || sing.take !== K.take)) {
       const song = QLS_SONGS.get(K.song);
       sing = { take: K.take, t0: Date.now() + K.startIn, song, scorer: new P.Scorer(song), sent: false, n: 0 };
@@ -167,7 +169,7 @@
     if (S.phase === 'micPrep' && S.mic) {
       deadlineFor(S.mic.remain, 25000);
       // Se reenvía cada pocos segundos hasta que la tele lo confirma, por si se pierde un mensaje.
-      if (mic && S.mic.ready !== 'ok' && Date.now() - lateAt > 3000) { lateAt = Date.now(); micSentFor = S.round + ':' + S.mic.kind; send({ t: 'micReady', ok: true }); }
+      if (mic && S.mic.ready !== 'ok' && Date.now() - lateAt > 3000) { lateAt = Date.now(); micSentFor = S.round + ':' + S.mic.kind; sure({ t: 'micReady', ok: true }); }
     }
     const E = S.eco;
     if (S.phase === 'ecoSing' && E && E.melody && E.startIn != null && (!eco || eco.take !== E.take)) {
@@ -220,13 +222,13 @@
         cur.done = true;
         const k = eco.marks.length, ok = P.fold(med(cur.ms), eco.notes[k]) <= 1;
         eco.marks.push(ok); buzz(ok ? 40 : 160);
-        send({ t: 'ecoNote', take: eco.take, k, ok });
+        sure({ t: 'ecoNote', take: eco.take, k, ok });
       }
       const dots = document.querySelectorAll('#edots i');
       dots.forEach((d, i) => { d.className = i < eco.marks.length ? (eco.marks[i] ? 'good' : 'bad') : i === eco.marks.length ? 'cur' : ''; });
       const cd = document.getElementById('ecd');
       if (cd) cd.textContent = eco.marks.length < eco.n ? 'Nota ' + (eco.marks.length + 1) : '¡Hecho!';
-      if (eco.marks.length >= eco.n || now > eco.end) { eco.sent = true; send({ t: 'ecoScore', take: eco.take, marks: eco.marks }); render(); }
+      if (eco.marks.length >= eco.n || now > eco.end) { eco.sent = true; sure({ t: 'ecoScore', take: eco.take, marks: eco.marks }); render(); }
     }
     if (nota && !nota.done && S.phase === 'notaSing' && now >= nota.t0) {
       const f = pitchNow(), dt = nota.last ? Math.min(0.2, (now - nota.last) / 1000) : 0.05; nota.last = now;
@@ -237,7 +239,7 @@
       else if (on) { nota.secs += dt; nota.off = 0; } else { nota.off += dt; if (nota.off > 0.5) nota.done = true; }
       if (nota.secs >= nota.max) nota.done = true;
       if (now - nota.sent > 250 || nota.done) { nota.sent = now; send({ t: 'notaLive', take: nota.take, secs: Math.round(nota.secs * 10) / 10, on }); }
-      if (nota.done) { send({ t: 'notaDone', take: nota.take, secs: Math.round(nota.secs * 10) / 10 }); buzz(200); render(); }
+      if (nota.done) { sure({ t: 'notaDone', take: nota.take, secs: Math.round(nota.secs * 10) / 10 }); buzz(200); render(); }
       const el = document.getElementById('nsecs'); if (el) el.textContent = nota.secs.toFixed(1).replace('.', ',') + ' s';
       const st = document.getElementById('nst'); if (st) { st.textContent = !nota.started ? '¡Canta la nota!' : on ? '¡Aguanta!' : '¡Que se escapa!'; st.className = 'nst ' + (on ? 'on' : ''); }
     }
@@ -275,8 +277,8 @@
       }
       asc.x = Math.min(asc.L, nx);
       const t = (now - asc.t0) / 1000;
-      if (asc.x >= asc.L) { asc.done = true; asc.time = t; send({ t: 'ascDone', take: asc.take, time: Math.round(t * 100) / 100, x: asc.L }); buzz([80, 60, 80]); render(); }
-      else if (t >= asc.max) { asc.done = true; send({ t: 'ascDone', take: asc.take, time: null, x: Math.round(asc.x * 100) / 100 }); render(); }
+      if (asc.x >= asc.L) { asc.done = true; asc.time = t; sure({ t: 'ascDone', take: asc.take, time: Math.round(t * 100) / 100, x: asc.L }); buzz([80, 60, 80]); render(); }
+      else if (t >= asc.max) { asc.done = true; sure({ t: 'ascDone', take: asc.take, time: null, x: Math.round(asc.x * 100) / 100 }); render(); }
       if (nowP - asc.sent > 60) { asc.sent = nowP; send({ t: 'asc', take: asc.take, x: Math.round(asc.x * 100) / 100, y: Math.round(asc.y * 100) / 100, b: asc.b, v: asc.target != null }); }
     }
     const cv = document.getElementById('acv');
@@ -386,7 +388,7 @@
     if (!pul || pul.done) return;
     pul.done = true;
     const pct = pul.total ? pul.good / pul.total : 0;
-    send({ t: 'pulsoScore', score: Math.round(300 * pct), pct: Math.round(pct * 1000) / 1000 });
+    sure({ t: 'pulsoScore', score: Math.round(300 * pct), pct: Math.round(pct * 1000) / 1000 });
   }
   setInterval(() => { if (pul && !pul.done && Date.now() >= pul.end) pulsoFinish(); }, 200);
 
@@ -899,39 +901,58 @@
   const touchEnd = () => { if (!touchAt) return; setTimeout(() => { touchAt = 0; if (repaintLater) { repaintLater = false; render(); } }, 400); };
   document.addEventListener('pointerup', touchEnd, true);
   document.addEventListener('pointercancel', touchEnd, true);
+  // Los pulsadores de juego (A/B/C/D, pulsador, tarareo) responden al tocar, no al soltar:
+  // en tablet un dedo que se desliza un poco o una pulsación larga anulaba el «click» y la
+  // respuesta no llegaba a la tele.
+  const FAST = '[data-ans],[data-buzz],[data-hum]';
+  let fastAt = 0, fastKey = '';
+  app.addEventListener('pointerdown', (e) => {
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    const b = e.target.closest(FAST);
+    if (!b || b.disabled) return;
+    e.preventDefault();
+    fastKey = keyOf(b); fastAt = Date.now();
+    act(b);
+  });
+  app.addEventListener('contextmenu', (e) => { if (e.target.closest(FAST)) e.preventDefault(); });
+  function keyOf(b) { const d = b.dataset; return d.ans != null ? 'a' + d.ans : d.buzz != null ? 'b' : 'h' + d.hum; }
   app.addEventListener('click', (e) => {
     const b = e.target.closest('button');
     if (!b || b.disabled) return;
+    if (b.matches(FAST) && keyOf(b) === fastKey && Date.now() - fastAt < 1500) return; // ya atendida al tocar
+    act(b);
+  });
+  function act(b) {
     const d = b.dataset;
-    if (d.ans != null) { send({ t: 'answer', choice: Number(d.ans) }); buzz(30); b.classList.add('on'); app.querySelectorAll('[data-ans]').forEach((x) => { x.disabled = true; if (x !== b) x.classList.add('off'); }); }
-    else if (d.vote) { send({ t: 'vote', target: d.vote }); buzz(30); b.classList.add('on'); app.querySelectorAll('[data-vote]').forEach((x) => x.disabled = true); }
+    if (d.ans != null) { sure({ t: 'answer', choice: Number(d.ans) }); buzz(30); b.classList.add('on'); app.querySelectorAll('[data-ans]').forEach((x) => { x.disabled = true; if (x !== b) x.classList.add('off'); }); }
+    else if (d.vote) { sure({ t: 'vote', target: d.vote }); buzz(30); b.classList.add('on'); app.querySelectorAll('[data-vote]').forEach((x) => x.disabled = true); }
     else if (d.rival) { pickRival = d.rival; render(); }
     else if (d.back) { pickRival = null; render(); }
-    else if (d.cat) { send({ t: 'duelPick', rival: pickRival, cat: d.cat }); buzz(30); }
+    else if (d.cat) { sure({ t: 'duelPick', rival: pickRival, cat: d.cat }); buzz(30); }
     else if (d.on) { betOn = d.on; render(); }
     else if (d.amt) { betAmt = Number(d.amt); render(); }
-    else if (d.bet) { if (betOn) { send({ t: 'bet', on: betOn, amt: betAmt }); buzz(30); } }
-    else if (d.cell != null) { send({ t: 'cell', i: Number(d.cell) }); buzz(30); }
-    else if (d.swap != null) { send({ t: 'swap', target: d.swap || null }); buzz(30); }
+    else if (d.bet) { if (betOn) { sure({ t: 'bet', on: betOn, amt: betAmt }); buzz(30); } }
+    else if (d.cell != null) { sure({ t: 'cell', i: Number(d.cell) }); buzz(30); }
+    else if (d.swap != null) { sure({ t: 'swap', target: d.swap || null }); buzz(30); }
     else if (d.selfie && joined) {
-      if (d.selfie === 'off') { profile.pic = null; save(); send({ t: 'pic', pic: null }); lastHtml = ''; render(); }
-      else { onPic = (pic) => { send({ t: 'pic', pic }); lastHtml = ''; render(); }; picker.click(); }
+      if (d.selfie === 'off') { profile.pic = null; save(); sure({ t: 'pic', pic: null }); lastHtml = ''; render(); }
+      else { onPic = (pic) => { sure({ t: 'pic', pic }); lastHtml = ''; render(); }; picker.click(); }
     }
-    else if (d.cmd) send({ t: 'cmd', c: d.cmd });
-    else if (d.level) { send({ t: 'level', level: d.level }); profile.level = d.level; save(); }
-    else if (d.sense) { b.disabled = true; sensorsOn().then((ok) => { senseAt = Date.now(); send({ t: 'senseReady', ok }); lastHtml = ''; render(); }); }
+    else if (d.cmd) sure({ t: 'cmd', c: d.cmd });
+    else if (d.level) { sure({ t: 'level', level: d.level }); profile.level = d.level; save(); }
+    else if (d.sense) { b.disabled = true; sensorsOn().then((ok) => { senseAt = Date.now(); sure({ t: 'senseReady', ok }); lastHtml = ''; render(); }); }
     else if (d.risacam) risaCam();
-    else if (d.buzz) { if (Date.now() >= openAt) { send({ t: 'buzz' }); buzz(120); b.disabled = true; b.classList.add('pressed'); } }
-    else if (d.mic) { micOn().then((ok) => { if (ok && S && S.phase === 'karaPrep') { readySent = S.kara.singer.id + S.kara.song; send({ t: 'karaReady', ok: true }); } render(); }); }
-    else if (d.nomic) send({ t: 'karaReady', ok: false });
-    else if (d.vmic) { b.disabled = true; micOn().then((ok) => { if (S) { micSentFor = S.round + ':' + (S.mic ? S.mic.kind : ''); if (ok) lateAt = Date.now(); send({ t: 'micReady', ok }); } lastHtml = ''; render(); }); }
-    else if (d.dib != null) { send({ t: 'dibA', c: Number(d.dib) }); buzz(30); b.classList.add('on'); app.querySelectorAll('[data-dib]').forEach((x) => { x.disabled = true; if (x !== b) x.classList.add('off'); }); }
+    else if (d.buzz) { if (Date.now() >= openAt) { sure({ t: 'buzz' }); buzz(120); b.disabled = true; b.classList.add('pressed'); } }
+    else if (d.mic) { micOn().then((ok) => { if (ok && S && S.phase === 'karaPrep') { readySent = S.kara.singer.id + S.kara.song; sure({ t: 'karaReady', ok: true }); } render(); }); }
+    else if (d.nomic) sure({ t: 'karaReady', ok: false });
+    else if (d.vmic) { b.disabled = true; micOn().then((ok) => { if (S) { micSentFor = S.round + ':' + (S.mic ? S.mic.kind : ''); if (ok) lateAt = Date.now(); sure({ t: 'micReady', ok }); } lastHtml = ''; render(); }); }
+    else if (d.dib != null) { sure({ t: 'dibA', c: Number(d.dib) }); buzz(30); b.classList.add('on'); app.querySelectorAll('[data-dib]').forEach((x) => { x.disabled = true; if (x !== b) x.classList.add('off'); }); }
     else if (d.dibc != null) { dibTool.c = Number(d.dibc); lastHtml = ''; render(); }
     else if (d.dibw != null) { dibTool.w = Number(d.dibw); lastHtml = ''; render(); }
     else if (d.dibundo) dibUndo();
     else if (d.dibclear) dibClear();
-    else if (d.hum != null) { send({ t: 'hum', c: Number(d.hum) }); buzz(30); b.classList.add('on'); app.querySelectorAll('[data-hum]').forEach((x) => { x.disabled = true; if (x !== b) x.classList.add('off'); }); }
-  });
+    else if (d.hum != null) { sure({ t: 'hum', c: Number(d.hum) }); buzz(30); b.classList.add('on'); app.querySelectorAll('[data-hum]').forEach((x) => { x.disabled = true; if (x !== b) x.classList.add('off'); }); }
+  }
 
   if (!code) screenCode();
   else if (profile.name && profile.code === code) connect();

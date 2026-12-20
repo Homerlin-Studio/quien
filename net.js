@@ -12,6 +12,7 @@
 
   function peerRoom(code, h) {
     const conns = new Map(); // connId -> conn
+    const seen = new Set();  // acuses ya procesados (evita duplicados al reenviar)
     let peer, n = 0;
     function open() {
       peer = new Peer(PREFIX + code, { debug: 0 });
@@ -19,9 +20,21 @@
       peer.on('connection', (conn) => {
         const cid = 'c' + (++n);
         conn.on('open', () => { conns.set(cid, conn); });
-        conn.on('data', (d) => h.onMessage(cid, d));
-        conn.on('close', () => { conns.delete(cid); h.onLeave(cid); });
-        conn.on('error', () => { conns.delete(cid); h.onLeave(cid); });
+        conn.on('data', (d) => {
+          if (d && d.__ping) { if (conn.open) conn.send({ __pong: 1 }); return; }
+          if (d && d.__k) {
+            // Mensaje con acuse: confirmar siempre y procesarlo una sola vez aunque llegue repetido.
+            if (conn.open) conn.send({ __ack: d.__k });
+            if (seen.has(d.__k)) return;
+            seen.add(d.__k); if (seen.size > 2000) seen.delete(seen.values().next().value);
+            h.onMessage(cid, d.m); return;
+          }
+          h.onMessage(cid, d);
+        });
+        let gone = false;
+        const leave = () => { if (gone) return; gone = true; conns.delete(cid); h.onLeave(cid); };
+        conn.on('close', leave);
+        conn.on('error', leave);
       });
       // Vídeo en directo de un móvil (reto «No te rías»): se asocia a la conexión de datos de ese móvil.
       peer.on('call', (call) => {
@@ -54,7 +67,7 @@
       if (m.to !== 'tv') return;
       if (m.kind === 'hello') { alive.set(m.from, Date.now()); bc.postMessage({ to: m.from, kind: 'welcome' }); return; }
       if (m.kind === 'bye') { alive.delete(m.from); h.onLeave(m.from); return; }
-      if (m.kind === 'data') { alive.set(m.from, Date.now()); h.onMessage(m.from, m.data); }
+      if (m.kind === 'data') { alive.set(m.from, Date.now()); const d = m.data; h.onMessage(m.from, d && d.__k ? d.m : d); }
     };
     setTimeout(() => h.onReady && h.onReady(), 50);
     return {
@@ -69,8 +82,12 @@
   }
 
   function peerJoin(code, h) {
-    let peer = null, conn = null, closed = false, timer = null;
-    function retry() { if (!closed) { clearTimeout(timer); timer = setTimeout(connect, 2000); } }
+    let peer = null, conn = null, closed = false, timer = null, lastIn = 0;
+    const me = Math.random().toString(36).slice(2, 8);
+    let seq = 0;
+    const pending = new Map(); // k -> { m, at, sent }: mensajes importantes hasta que la tele confirma
+    const isOpen = () => conn && conn.open;
+    function retry() { if (!closed) { clearTimeout(timer); timer = setTimeout(connect, 1500); } }
     function connect() {
       if (closed) return;
       h.onStatus && h.onStatus('connecting');
@@ -83,24 +100,74 @@
           retry();
         });
       } else if (peer.open) dial();
-      else retry();
+      else { try { peer.reconnect(); } catch (e) {} retry(); }
     }
     function dial() {
-      conn = peer.connect(PREFIX + code, { reliable: true });
-      conn.on('open', () => { h.onStatus && h.onStatus('open'); h.onOpen && h.onOpen(); });
-      conn.on('data', (d) => h.onMessage(d));
-      conn.on('close', () => { h.onStatus && h.onStatus('lost'); retry(); });
-      conn.on('error', () => { h.onStatus && h.onStatus('lost'); retry(); });
+      clearTimeout(timer);
+      const old = conn;
+      conn = null;
+      if (old) { try { old.close(); } catch (e) {} }
+      const c = peer.connect(PREFIX + code, { reliable: true });
+      conn = c;
+      // Los eventos de una conexión antigua ya no cuentan: antes podían lanzar otra
+      // reconexión justo cuando la nueva estaba abriéndose y se perdían pulsaciones.
+      c.on('open', () => {
+        if (c !== conn) return;
+        lastIn = Date.now();
+        h.onStatus && h.onStatus('open');
+        h.onOpen && h.onOpen();
+        flush(true);
+      });
+      c.on('data', (d) => {
+        if (c !== conn) return;
+        lastIn = Date.now();
+        if (d && d.__pong) return;
+        if (d && d.__ack) { pending.delete(d.__ack); return; }
+        h.onMessage(d);
+      });
+      const lost = () => { if (c !== conn) return; conn = null; h.onStatus && h.onStatus('lost'); retry(); };
+      c.on('close', lost);
+      c.on('error', lost);
     }
+    // Reenvía lo que la tele aún no ha confirmado. Lo que lleva más de 12 s sin confirmar se descarta.
+    function flush(all) {
+      const now = Date.now();
+      for (const [k, p] of pending) {
+        if (now - p.at > 12000) { pending.delete(k); continue; }
+        if (isOpen() && (all || now - p.sent > 700)) { p.sent = now; try { conn.send({ __k: k, m: p.m }); } catch (e) {} }
+      }
+    }
+    // Latido: si la tele deja de contestar (wifi de la tablet dormida, canal muerto sin aviso),
+    // se reconecta en unos segundos en lugar de seguir enviando al vacío.
+    const beat = setInterval(() => {
+      if (closed) return;
+      if (isOpen()) {
+        try { conn.send({ __ping: 1 }); } catch (e) {}
+        if (Date.now() - lastIn > 6000) { conn = null; h.onStatus && h.onStatus('lost'); connect(); return; }
+      }
+      flush(false);
+    }, 1500);
+    const resend = setInterval(() => { if (!closed && pending.size) flush(false); }, 350);
     connect();
-    document.addEventListener('visibilitychange', () => {
-      if (document.visibilityState === 'visible' && (!conn || !conn.open)) connect();
-    });
+    const wake = () => { if (!closed && document.visibilityState === 'visible' && (!isOpen() || Date.now() - lastIn > 3000)) connect(); };
+    document.addEventListener('visibilitychange', wake);
+    addEventListener('online', wake);
+    addEventListener('pageshow', wake);
     return {
-      send(msg) { if (conn && conn.open) conn.send(msg); },
+      send(msg) { if (isOpen()) try { conn.send(msg); } catch (e) {} },
+      // Pulsaciones y decisiones: se guardan y se reenvían hasta que la tele las confirma.
       // Manda a la tele el vídeo de la cámara. Devuelve la llamada (para cerrarla) o null.
       call(stream) { try { return peer && peer.open ? peer.call(PREFIX + code, stream) : null; } catch (e) { return null; } },
-      close() { closed = true; try { peer.destroy(); } catch (e) {} }
+      sendSure(msg) {
+        const k = me + (++seq);
+        pending.set(k, { m: msg, at: Date.now(), sent: 0 });
+        flush(false);
+      },
+      close() {
+        closed = true; clearTimeout(timer); clearInterval(beat); clearInterval(resend);
+        document.removeEventListener('visibilitychange', wake); removeEventListener('online', wake); removeEventListener('pageshow', wake);
+        try { peer.destroy(); } catch (e) {}
+      }
     };
   }
 
@@ -119,6 +186,7 @@
     return {
       send(msg) { bc.postMessage({ to: 'tv', from: me, kind: 'data', data: msg }); },
       call() { return null; },
+      sendSure(msg) { bc.postMessage({ to: 'tv', from: me, kind: 'data', data: msg }); },
       close() { bc.postMessage({ to: 'tv', from: me, kind: 'bye' }); bc.close(); }
     };
   }
