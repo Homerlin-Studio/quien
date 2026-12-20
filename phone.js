@@ -14,6 +14,7 @@
   if (!profile.level) profile.level = 'm';
   const save = () => { try { store.setItem('qls-profile', JSON.stringify(profile)); } catch (e) {} };
 
+  let editName = false; // el jugador está corrigiendo su nombre en la sala
   let lastHtml = '', net = null, S = null, status = 'idle', joined = false, deadline = 0, total = 1;
   let touchAt = 0, repaintLater = false; // toque en curso sobre un botón (ver render)
   let finalAt = 0;
@@ -671,9 +672,16 @@
     if (!S) { app.innerHTML = '<main class="ph-wrap center">' + statusBanner() + '<div class="spinner"></div><p class="muted">Sala ' + esc(code) + '</p></main>'; lastHtml = ''; return; }
     let body = '', bare = false;
     const ph = S.phase, me = S.me, D = S.duel, B = S.board;
+    if (ph !== 'lobby') editName = false;
+    // Mientras escribe el nombre no se repinta la pantalla, para no borrarle lo que lleva escrito.
+    if (editName && app.querySelector('#nameForm')) return;
 
     if (ph === 'lobby') {
-      body = '<section class="block center">' + picBadge(me.color, me.name) + selfieBtns() +
+      if (editName) body = '<section class="block center"><form id="nameForm" class="card name-edit"><label for="nn">Tu nombre</label>' +
+        '<input id="nn" maxlength="14" autocomplete="nickname" placeholder="Cómo te llamas" value="' + esc(me.name || '') + '">' +
+        '<div class="selfie-btns"><button class="big go">Guardar</button><button type="button" class="ghost-btn" data-name="cancel">Cancelar</button></div></form></section>';
+      else body = '<section class="block center">' + picBadge(me.color, me.name) + selfieBtns().replace('</div>',
+          '<button type="button" class="ghost-btn" data-name="edit">✏️ Cambiar nombre</button></div>') +
         '<h2>¡Estás dentro!</h2><p class="muted">Mira la tele: tu atril ya está encendido.</p>' +
         '<label>Nivel</label><div class="levels row">' + LEVEL_ORDER.map((l) =>
           '<button class="lv' + (l === me.level ? ' on' : '') + '" data-level="' + l + '" style="--lc:' + LEVELS[l].color + '"><b>' + LEVELS[l].name + '</b></button>').join('') + '</div>' +
@@ -975,6 +983,20 @@
       if (d.selfie === 'off') { profile.pic = null; save(); sure({ t: 'pic', pic: null }); lastHtml = ''; render(); }
       else { onPic = (pic) => { sure({ t: 'pic', pic }); lastHtml = ''; render(); }; picker.click(); }
     }
+    else if (d.name === 'edit') {
+      editName = true; touchAt = 0; repaintLater = false; lastHtml = ''; render();
+      const i = app.querySelector('#nn'); if (i) { i.focus(); i.select(); }
+      const f = app.querySelector('#nameForm');
+      if (f) f.onsubmit = (e) => {
+        e.preventDefault();
+        const n = i.value.trim().slice(0, 14);
+        if (!n) { i.focus(); return; }
+        profile.name = n; save(); sure({ t: 'name', name: n });
+        if (S && S.me) S.me.name = n; // se ve al momento; la tele lo confirma con el siguiente estado
+        editName = false; touchAt = 0; lastHtml = ''; render();
+      };
+    }
+    else if (d.name === 'cancel') { editName = false; touchAt = 0; lastHtml = ''; render(); }
     else if (d.cmd) sure({ t: 'cmd', c: d.cmd });
     else if (d.level) { sure({ t: 'level', level: d.level }); profile.level = d.level; save(); }
     else if (d.sense) { b.disabled = true; sensorsOn().then((ok) => { senseAt = Date.now(); sure({ t: 'senseReady', ok }); lastHtml = ''; render(); }); }

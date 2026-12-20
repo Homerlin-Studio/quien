@@ -206,6 +206,7 @@
     else if (m.t === 'answer') answer(p, m.choice);
     else if (m.t === 'vote') vote(p, m.target);
     else if (m.t === 'pic') { p.pic = okPic(m.pic); render(); }
+    else if (m.t === 'name' && G.phase === 'lobby') { const n = String(m.name || '').trim().slice(0, 14); if (n) { p.name = n; render(); sync(); } }
     else if (m.t === 'level' && G.phase === 'lobby' && LEVELS[m.level]) { p.level = m.level; render(); sync(); }
     else if (m.t === 'cmd' && p === host()) command(m.c);
     else if (m.t === 'duelPick' && G.phase === 'duelPick' && !G.paused && D && p.id === D.challenger) { G.onEnd = null; duelPicked(m.rival, m.cat); }
