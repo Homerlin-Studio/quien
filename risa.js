@@ -56,10 +56,27 @@ window.QLSRisa = (function () {
   function camOff() { hang(); if (stream) stream.getTracks().forEach((t) => t.stop()); stream = null; video.srcObject = null; }
   // Vídeo fluido en la tele: la cámara va por WebRTC como una videollamada sin sonido. Las fotos
   // pequeñas siguen llegando como respaldo (y para la foto del momento de la risa).
+  // Lo que se envía a la tele es un lienzo con la imagen ya derecha: algunas teles (LG, Samsung)
+  // ignoran la marca de giro del vídeo del iPhone y mostraban la cara tumbada.
+  const out = document.createElement('canvas');
+  let outStream = null, outT = 0;
+  function outDraw(now) {
+    if (!outStream || !stream || video.readyState < 2 || now - outT < 60) return;
+    outT = now;
+    const w = video.videoWidth, h = video.videoHeight; if (!w || !h) return;
+    const k = Math.min(1, 480 / Math.max(w, h)), W = Math.round(w * k), H = Math.round(h * k);
+    if (out.width !== W || out.height !== H) { out.width = W; out.height = H; }
+    out.getContext('2d').drawImage(video, 0, 0, W, H);
+  }
+  function sendStream() {
+    if (!out.captureStream) return stream;
+    if (!outStream) { outDraw(1e12); outStream = out.captureStream(15); }
+    return outStream;
+  }
   function dial() {
     hang();
     if (!caller || !stream) return;
-    call = caller(stream);
+    call = caller(sendStream());
     diag('videoLlamada', { ok: !!call });
     if (call) call.on('close', () => { call = null; });
   }
@@ -110,6 +127,7 @@ window.QLSRisa = (function () {
   }
   function loop(now) {
     raf = requestAnimationFrame(loop);
+    outDraw(now);
     if (!stream || video.readyState < 2 || now - lastDet < 70) return;
     lastDet = now;
     // Aunque el detector falle, las fotos siguen llegando a la tele (tick), para que se vea la imagen.
@@ -134,6 +152,8 @@ window.QLSRisa = (function () {
   function snap() {
     const w = video.videoWidth, h = video.videoHeight;
     if (!w || !h) return null;
+    // La foto sigue la orientación de la cámara (vertical con el móvil de pie) para que la cara no quede recortada.
+    if ((h > w) !== (cv.height > cv.width)) { const t = cv.width; cv.width = cv.height; cv.height = t; }
     const k = Math.max(cv.width / w, cv.height / h), sw = cv.width / k, sh = cv.height / k;
     const x = cv.getContext('2d');
     x.drawImage(video, (w - sw) / 2, (h - sh) / 2, sw, sh, 0, 0, cv.width, cv.height);
