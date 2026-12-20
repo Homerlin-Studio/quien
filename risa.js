@@ -10,6 +10,8 @@ window.QLSRisa = (function () {
   let face = false, smile = 0, faceSince = 0, base = [], thr = 0.5, over = 0, laughed = null;
   let lastLvl = 0, lastPic = 0, lastReady = 0, lastLaugh = 0;
   let caller = null, call = null; // vídeo en directo hacia la tele (si la red lo permite)
+  const diag = (kind, detail) => { if (send) send({ t: 'diag', kind, detail }); };
+  let VV = null, FS = null, OPTS = null, detErr = 0, cpuTried = false;
 
   // ---------- Capa de la cámara ----------
   const box = document.createElement('div');
@@ -30,8 +32,14 @@ window.QLSRisa = (function () {
       const V = await import(BASE + 'vision_bundle.mjs');
       const files = await V.FilesetResolver.forVisionTasks(BASE.replace(/\/$/, ''));
       const opts = (delegate) => ({ baseOptions: { modelAssetPath: BASE + 'face_landmarker.task', delegate }, runningMode: 'VIDEO', numFaces: 1, outputFaceBlendshapes: true });
-      try { lm = await V.FaceLandmarker.createFromOptions(files, opts('GPU')); }
-      catch (e) { lm = await V.FaceLandmarker.createFromOptions(files, opts('CPU')); }
+      // En iPhone/iPad el modo GPU a veces «carga» pero luego no detecta nada: allí se usa la CPU.
+      const ios = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+      VV = V; FS = files; OPTS = opts;
+      if (ios) lm = await V.FaceLandmarker.createFromOptions(files, opts('CPU'));
+      else {
+        try { lm = await V.FaceLandmarker.createFromOptions(files, opts('GPU')); }
+        catch (e) { lm = await V.FaceLandmarker.createFromOptions(files, opts('CPU')); }
+      }
       return lm;
     })();
     loading.catch(() => { loading = null; });
@@ -52,6 +60,7 @@ window.QLSRisa = (function () {
     hang();
     if (!caller || !stream) return;
     call = caller(stream);
+    diag('videoLlamada', { ok: !!call });
     if (call) call.on('close', () => { call = null; });
   }
   function hang() { if (call) { try { call.close(); } catch (e) {} } call = null; }
@@ -62,7 +71,8 @@ window.QLSRisa = (function () {
     base = []; laughed = null; over = 0; faceSince = 0; params();
     try {
       await Promise.all([camOn(), load()]);
-    } catch (e) { stop(); return false; }
+    } catch (e) { diag('camara', { ok: false, err: e ? (e.name || 'Error') + ': ' + String(e.message || '').slice(0, 160) : null }); stop(); return false; }
+    diag('camara', { ok: true, w: video.videoWidth, h: video.videoHeight, call: !!call, cpu: cpuTried || /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1) });
     box.hidden = false;
     if (!raf) raf = requestAnimationFrame(loop);
     return true;
@@ -100,10 +110,18 @@ window.QLSRisa = (function () {
   }
   function loop(now) {
     raf = requestAnimationFrame(loop);
-    if (!lm || !stream || video.readyState < 2 || now - lastDet < 70) return;
+    if (!stream || video.readyState < 2 || now - lastDet < 70) return;
     lastDet = now;
+    // Aunque el detector falle, las fotos siguen llegando a la tele (tick), para que se vea la imagen.
+    if (!lm) { tick(); return; }
     let r = null;
-    try { r = lm.detectForVideo(video, now); } catch (e) { return; }
+    try { r = lm.detectForVideo(video, now); detErr = 0; }
+    catch (e) {
+      // Si el detector falla una y otra vez (GPU que no funciona), se rehace con la CPU una vez.
+      if (detErr === 0) diag('detector', { err: e ? (e.name || 'Error') + ': ' + String(e.message || '').slice(0, 160) : null });
+      if (++detErr === 15 && !cpuTried && VV) { cpuTried = true; const old = lm; lm = null; VV.FaceLandmarker.createFromOptions(FS, OPTS('CPU')).then((x) => { lm = x; try { old.close(); } catch (z) {} }).catch(() => { lm = old; }); }
+      tick(); return;
+    }
     const cats = r && r.faceBlendshapes && r.faceBlendshapes[0] && r.faceBlendshapes[0].categories;
     face = !!cats;
     const raw = cats ? score(cats) : 0;

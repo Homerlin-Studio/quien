@@ -137,8 +137,36 @@
   const avatar = (p, cls) => { const pic = (byId(p.id) || p).pic; return '<span class="ava' + (cls ? ' ' + cls : '') + '" style="--pc:' + p.color + '">' + (pic ? '<img src="' + pic + '" alt="">' : esc((p.name || '?').slice(0, 1).toUpperCase())) + '</span>'; };
   const mini = (p) => p && { id: p.id, name: p.name, color: p.color };
 
+  // ---------- Registro de diagnóstico (solo cuentas de pruebas, settings.diag_emails) ----------
+  // La tele junta lo que pasa en la partida y lo que cuentan los móviles (modelo, navegador, permisos,
+  // errores) y lo sube cada 10 s. Para el resto de cuentas no se guarda ni se envía nada.
+  const DIAG = { on: false, buf: [], busy: false };
+  function diag(device, kind, detail) {
+    if (DIAG.off) return;
+    DIAG.buf.push({ game: code, device: String(device || '').slice(0, 120), kind, detail: detail == null ? null : detail, at: Date.now() });
+    if (DIAG.buf.length > 600) DIAG.buf.shift();
+  }
+  function diagFlush() {
+    if (!DIAG.on || DIAG.busy || !DIAG.buf.length) return;
+    const batch = DIAG.buf.splice(0, 300); DIAG.busy = true;
+    TVS.rpc('tv_diag_log', { p_token: QLSGate.token(), p_events: batch })
+      .catch(() => { DIAG.buf = batch.concat(DIAG.buf).slice(-600); })
+      .then(() => { DIAG.busy = false; });
+  }
+  (function () {
+    const t = window.QLSGate && QLSGate.token ? QLSGate.token() : null;
+    if (!t || !window.TVS || !TVS.on) { DIAG.off = true; return; }
+    diag('tele', 'inicio', { ua: navigator.userAgent, url: location.href.replace(/[?#].*$/, ''), secure: window.isSecureContext, size: innerWidth + 'x' + innerHeight });
+    TVS.rpc('tv_diag_enabled', { p_token: t }).then((ok) => { if (ok === true) { DIAG.on = true; diagFlush(); } else { DIAG.off = true; DIAG.buf = []; } }).catch(() => {});
+    setInterval(diagFlush, 10000);
+    addEventListener('pagehide', diagFlush);
+    addEventListener('error', (e) => diag('tele', 'error', { msg: String(e.message).slice(0, 300), at: (e.filename || '').split('/').pop() + ':' + e.lineno }));
+  })();
+  const pdev = (p) => (p ? p.name : '?') + (p && p.dev ? ' · ' + p.dev : '');
+
   function onMessage(cid, m) {
     if (!m || typeof m !== 'object') return;
+    if (m.t === 'diag') { const p = byCid(cid); if (p && m.dev) p.dev = String(m.dev).slice(0, 60); diag(p ? pdev(p) : 'móvil ' + cid, String(m.kind || '?').slice(0, 40), m.detail || null); return; }
     if (m.t === 'join') {
       const name = String(m.name || '').trim().slice(0, 14) || 'Jugador';
       const level = LEVELS[m.level] ? m.level : 'm';
@@ -155,6 +183,7 @@
         if (G.ladder && G.ladder[p.id] == null) G.ladder[p.id] = 0;
         A.sfx('join');
       }
+      diag(pdev(p), 'entra', { phase: G.phase });
       render(); sync(); return;
     }
     const p = byCid(cid);
@@ -198,6 +227,7 @@
   function onLeave(cid) {
     const p = byCid(cid);
     if (!p) return;
+    diag(pdev(p), 'sale', { phase: G.phase });
     p.online = false; p.cid = null;
     if (G.phase === 'lobby') G.players = G.players.filter((x) => x !== p);
     render(); sync(); checkAllDone();
@@ -213,6 +243,7 @@
 
   // ---------- Reloj de fases ----------
   function setPhase(phase, ms, onEnd) {
+    if (phase !== G.phase) diag('tele', 'fase', { phase, round: G.round, online: online().length });
     G.phase = phase; G.phaseDur = ms || 0; G.phaseEnd = ms ? Date.now() + ms : 0; G.onEnd = onEnd || null;
     focusIndex = 0; soundFor(phase); render(); sync();
   }
@@ -654,6 +685,7 @@
   // ---------- Pruebas con el sensor del móvil: preparación común ----------
   function senseNext() { setPhase('sensePrep', 20000, senseGo); }
   function senseReady(p, ok) {
+    diag(pdev(p), 'senseReady', { ok, phase: G.phase });
     if (G.phase !== 'sensePrep' || !G.sense) return;
     if (G.sense.ready[p.id] === 'ok') return;
     G.sense.ready[p.id] = ok ? 'ok' : 'no';
@@ -775,6 +807,7 @@
   const VOICE = [11, 12, 13];
   function micNext() { G.mic = { kind: G.round, ready: {} }; setPhase('micPrep', 25000, micGo); }
   function micReady(p, ok) {
+    diag(pdev(p), 'micReady', { ok, phase: G.phase });
     if (G.phase !== 'micPrep') { if (ok) voiceLate(p); return; }
     if (!G.mic || G.mic.ready[p.id] === 'ok') return;
     G.mic.ready[p.id] = ok ? 'ok' : 'no';
@@ -1124,7 +1157,8 @@
     if (!p || !Rz || !Rz.cur || p.id !== Rz.cur.j || !/^risa(Prep|Count|Play)$/.test(G.phase)) { try { call.close(); } catch (e) {} return; }
     if (risaCallNow) { try { risaCallNow.close(); } catch (e) {} }
     risaCallNow = call;
-    call.on('stream', (st) => { if (risaCallNow !== call) return; risaVid.srcObject = st; risaVid.play().catch(() => {}); risaVidPlace(); });
+    diag(pdev(p), 'videoLlamada', { phase: G.phase });
+    call.on('stream', (st) => { diag(pdev(p), 'videoRecibido', { tracks: st.getVideoTracks().length }); if (risaCallNow !== call) return; risaVid.srcObject = st; risaVid.play().catch(() => {}); risaVidPlace(); });
     const end = () => { if (risaCallNow === call) { risaCallNow = null; risaVid.srcObject = null; risaVid.remove(); } };
     call.on('close', end); call.on('error', end);
     call.answer();

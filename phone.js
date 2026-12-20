@@ -20,6 +20,26 @@
   let pickRival = null, betOn = null, betAmt = 50; // elecciones locales antes de enviar
 
   function send(m) { net && net.send(m); }
+  // ---------- Diagnóstico ----------
+  // Datos técnicos (modelo, navegador, permisos, errores) para la tele. Solo se guardan si la cuenta
+  // de la tele es de pruebas; si no, la tele los descarta. Nunca viaja audio, imagen ni nombre real.
+  const UA = navigator.userAgent;
+  const DEV = (() => {
+    const ipad = /iPad/.test(UA) || (/Macintosh/.test(UA) && navigator.maxTouchPoints > 1);
+    const os = /iPhone/.test(UA) ? 'iPhone' : ipad ? 'iPad' : /Android/.test(UA) ? 'Android' : /Windows/.test(UA) ? 'Windows' : /Mac/.test(UA) ? 'Mac' : 'Otro';
+    const v = (UA.match(/OS (\d+[_.]\d+)/) || UA.match(/Version\/(\d+\.\d+)/) || UA.match(/Android (\d+)/) || [])[1];
+    const br = /CriOS|Chrome/.test(UA) ? 'Chrome' : /FxiOS|Firefox/.test(UA) ? 'Firefox' : /EdgiOS|Edg\//.test(UA) ? 'Edge' : /SamsungBrowser/.test(UA) ? 'Samsung' : /Safari/.test(UA) ? 'Safari' : 'WebView';
+    return os + (v ? ' ' + v.replace('_', '.') : '') + ' · ' + br;
+  })();
+  const dgQ = [];
+  function dg(kind, detail) {
+    const m = { t: 'diag', dev: DEV, kind, detail: detail || null };
+    if (net && status === 'open') net.send(m); else { dgQ.push(m); if (dgQ.length > 30) dgQ.shift(); }
+  }
+  const errName = (e) => (e ? (e.name || 'Error') + ': ' + String(e.message || '').slice(0, 160) : null);
+  addEventListener('error', (e) => dg('error', { msg: String(e.message).slice(0, 300), at: (e.filename || '').split('/').pop() + ':' + e.lineno }));
+  addEventListener('unhandledrejection', (e) => dg('error', { msg: errName(e.reason) }));
+  document.addEventListener('visibilitychange', () => dg(document.hidden ? 'oculta' : 'visible', { phase: S && S.phase }));
   // Pulsaciones y decisiones: se reenvían hasta que la tele confirma que las ha recibido.
   function sure(m) { if (net) { if (net.sendSure) net.sendSure(m); else net.send(m); } }
 
@@ -96,9 +116,11 @@
         stream.getAudioTracks().forEach((t) => t.addEventListener('ended', () => { if (mic && mic.stream === stream) { micOff(); lastHtml = ''; render(); } }));
         try { ctx.resume(); } catch (e) {} // iOS/iPadOS a veces deja el audio en pausa tras conceder el permiso
         micErr = false;
+        const tr = stream.getAudioTracks()[0], st = tr && tr.getSettings ? tr.getSettings() : {};
+        dg('micro', { ok: true, ctx: ctx.state, sr: ctx.sampleRate, label: tr ? tr.label.slice(0, 40) : '', agc: st.autoGainControl, ns: st.noiseSuppression, ec: st.echoCancellation });
         return true;
       })
-      .catch((e) => { micErr = micWhy(e); try { ctx && ctx.close(); } catch (x) {} return false; })
+      .catch((e) => { dg('micro', { ok: false, err: errName(e), secure: window.isSecureContext }); micErr = micWhy(e); try { ctx && ctx.close(); } catch (x) {} return false; })
       .finally(() => { micBusy = null; });
     return micBusy;
   }
@@ -198,12 +220,20 @@
   }
   function calStep() { if (!cal) return 0; const f = (Date.now() - cal.start) / Math.max(1, cal.end - cal.start); return f < 0.08 ? 0 : f < 0.46 ? 1 : f < 0.54 ? 0 : f < 0.95 ? 2 : 3; }
   // Se llama 20 veces por segundo desde el bucle del micrófono.
+  // Resumen de cada intento de canto para el diagnóstico: cuánto se oyó y cuánto tono se detectó.
+  let vs = { n: 0, loud: 0, pitch: 0, max: 0, heard: [] };
+  function vsSend(kind, extra) {
+    dg(kind, Object.assign({ frames: vs.n, loud: vs.loud, pitch: vs.pitch, maxLv: Math.round(vs.max * 1e4) / 1e4, gate: mic ? Math.round((mic.gate || 0) * 1e4) / 1e4 : null, ctx: mic ? mic.ctx.state : null, heard: vs.heard.slice(0, 40) }, extra));
+    vs = { n: 0, loud: 0, pitch: 0, max: 0, heard: [] };
+  }
   const NOTE_ES = ['Do', 'Do#', 'Re', 'Re#', 'Mi', 'Fa', 'Fa#', 'Sol', 'Sol#', 'La', 'La#', 'Si'];
   const noteName = (m) => NOTE_ES[((Math.round(m) % 12) + 12) % 12];
   function voiceTick(lv) {
     if (!mic || !S) return;
     const now = Date.now();
     const G = mic.gate || 0.012, loud = lv > G;
+    const sungNow = (eco && !eco.sent && S.phase === 'ecoSing' && now >= eco.t0) || (nota && !nota.done && S.phase === 'notaSing' && now >= nota.t0);
+    if (sungNow) { vs.n++; if (loud) vs.loud++; if (lv > vs.max) vs.max = lv; }
     const pitchNow = () => (lv > G * 0.6 ? P.yin(mic.buf, mic.ctx.sampleRate, 75, 1000, 0.2) : null);
     // Lo que está oyendo el móvil, para que el jugador sepa si le capta (o si tiene que acercarse).
     const hd = document.getElementById('heard');
@@ -212,6 +242,7 @@
       // Detección nota a nota: un tramo de voz estable de 0,25 s es una nota; se compara con la de la melodía
       // (da igual la octava, margen de un semitono). Para la siguiente hay que cortar la voz o cambiar de nota.
       const f = loud ? pitchNow() : null, m = f ? P.toMidi(f) : null;
+      if (f) vs.pitch++;
       const med = (a) => a.slice().sort((x, y) => x - y)[a.length >> 1];
       const sg = eco.seg;
       if (m != null && sg && Math.abs(m - med(sg.ms)) < 1) { sg.ms.push(m); eco.gap = 0; }
@@ -221,6 +252,7 @@
       if (cur && !cur.done && cur.ms.length >= 5 && eco.marks.length < eco.n) {
         cur.done = true;
         const k = eco.marks.length, ok = P.fold(med(cur.ms), eco.notes[k]) <= 1;
+        vs.heard.push(Math.round(med(cur.ms) * 10) / 10);
         eco.marks.push(ok); buzz(ok ? 40 : 160);
         sure({ t: 'ecoNote', take: eco.take, k, ok });
       }
@@ -228,10 +260,11 @@
       dots.forEach((d, i) => { d.className = i < eco.marks.length ? (eco.marks[i] ? 'good' : 'bad') : i === eco.marks.length ? 'cur' : ''; });
       const cd = document.getElementById('ecd');
       if (cd) cd.textContent = eco.marks.length < eco.n ? 'Nota ' + (eco.marks.length + 1) : '¡Hecho!';
-      if (eco.marks.length >= eco.n || now > eco.end) { eco.sent = true; sure({ t: 'ecoScore', take: eco.take, marks: eco.marks }); render(); }
+      if (eco.marks.length >= eco.n || now > eco.end) { eco.sent = true; sure({ t: 'ecoScore', take: eco.take, marks: eco.marks }); vsSend('eco', { notes: eco.notes, marks: eco.marks }); render(); }
     }
     if (nota && !nota.done && S.phase === 'notaSing' && now >= nota.t0) {
-      const f = pitchNow(), dt = nota.last ? Math.min(0.2, (now - nota.last) / 1000) : 0.05; nota.last = now;
+      const f = pitchNow(); if (f) vs.pitch++;
+      const dt = nota.last ? Math.min(0.2, (now - nota.last) / 1000) : 0.05; nota.last = now;
       const on = !!f && loud && P.fold(P.toMidi(f), nota.target) <= 1.0;
       nota.on = on;
       const t = (now - nota.t0) / 1000;
@@ -239,7 +272,7 @@
       else if (on) { nota.secs += dt; nota.off = 0; } else { nota.off += dt; if (nota.off > 0.5) nota.done = true; }
       if (nota.secs >= nota.max) nota.done = true;
       if (now - nota.sent > 250 || nota.done) { nota.sent = now; send({ t: 'notaLive', take: nota.take, secs: Math.round(nota.secs * 10) / 10, on }); }
-      if (nota.done) { sure({ t: 'notaDone', take: nota.take, secs: Math.round(nota.secs * 10) / 10 }); buzz(200); render(); }
+      if (nota.done) { sure({ t: 'notaDone', take: nota.take, secs: Math.round(nota.secs * 10) / 10 }); vsSend('nota', { target: nota.target, secs: Math.round(nota.secs * 10) / 10 }); buzz(200); render(); }
       const el = document.getElementById('nsecs'); if (el) el.textContent = nota.secs.toFixed(1).replace('.', ',') + ' s';
       const st = document.getElementById('nst'); if (st) { st.textContent = !nota.started ? '¡Canta la nota!' : on ? '¡Aguanta!' : '¡Que se escapa!'; st.className = 'nst ' + (on ? 'on' : ''); }
     }
@@ -327,16 +360,16 @@
     const pm = ask(window.DeviceMotionEvent), po = ask(window.DeviceOrientationEvent).catch(() => 'granted');
     // Chrome para Android también tiene requestPermission y puede contestar «prompt» aunque los datos lleguen bien:
     // lo que decide es si llegan datos de movimiento, no la respuesta.
-    return Promise.all([pm.catch(() => 'error'), po]).then(([r]) => {
+    return Promise.all([pm.catch((e) => { dg('sensor', { err: errName(e) }); return 'error'; }), po]).then(([r]) => {
       if (!sensOn) { addEventListener('devicemotion', onMotion); addEventListener('deviceorientation', onOrient); sensOn = true; }
       const t0 = Date.now();
       return new Promise((res) => { (function chk() {
-        if (gotEvent) { senseErr = ''; res(true); }
+        if (gotEvent) { senseErr = ''; dg('sensor', { ok: true, perm: r }); res(true); }
         else if (Date.now() - t0 > 2000) {
           senseErr = r === 'denied' ? 'El navegador ha bloqueado el sensor de movimiento. Ve a los ajustes del navegador, permite «Movimiento» para esta página (en iPad: cierra la pestaña, vuelve a abrir el juego y pulsa «Permitir») y prueba otra vez.'
             : r === 'error' ? 'El navegador no ha dejado pedir el permiso del sensor. Vuelve a pulsar el botón.'
             : 'Este dispositivo no envía datos de movimiento: puede que no tenga el sensor o que el navegador lo tenga desactivado en sus ajustes.';
-          res(false);
+          dg('sensor', { ok: false, perm: r, secure: window.isSecureContext }); res(false);
         } else setTimeout(chk, 100);
       })(); });
     });
@@ -450,8 +483,12 @@
     joined = true;
     if (net) net.close();
     net = QLSNet.joinRoom(code, {
-      onStatus(s) { status = s; render(); },
-      onOpen() { send({ t: 'join', id: profile.id, name: profile.name, color: profile.color, level: profile.level, pic: profile.pic || null }); },
+      onStatus(s) { if (s !== status) dg('red', { s, phase: S && S.phase }); status = s; render(); },
+      onOpen() {
+        send({ t: 'join', id: profile.id, name: profile.name, color: profile.color, level: profile.level, pic: profile.pic || null });
+        dg('dispositivo', { ua: UA, secure: window.isSecureContext, proto: location.protocol, standalone: !!(navigator.standalone || (window.matchMedia && matchMedia('(display-mode: standalone)').matches)), size: innerWidth + 'x' + innerHeight, mic: !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia), motion: typeof DeviceMotionEvent !== 'undefined' ? (DeviceMotionEvent.requestPermission ? 'permiso' : 'sí') : 'no' });
+        while (dgQ.length) net.send(dgQ.shift());
+      },
       onMessage(m) {
         if (m.t === 'full') { status = 'full'; render(); return; }
         if (m.t === 'warn') { buzz([300, 100, 300]); const w = document.getElementById('warnbox'); if (w) w.classList.add('on'); return; }
