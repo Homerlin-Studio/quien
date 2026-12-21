@@ -408,6 +408,12 @@
     for (var i = 0; i < 30; i++) {
       await new Promise(function (r) { setTimeout(r, 2000); });
       acc = await rpc('my_account');
+      // Compra de prueba de un administrador: no activa licencia, así que se reconoce por el pedido pagado.
+      if (acc.profile.is_admin && (acc.orders || []).some(function (o) { return o.status === 'paid' && Date.now() - new Date(o.created_at) < 30 * 60000; })) {
+        payRet = null; var o = acc.orders[0];
+        flash = '<div class="msg okm">🧪 Compra de prueba recibida: pedido nº ' + o.number + (o.invoice_number ? ' · factura ' + esc(o.invoice_number) : ' · la factura se está emitiendo') + '. Puedes verla en el panel de administración.</div>';
+        return render();
+      }
       if (acc.license && acc.license.active) { payRet = null; trackPurchase(); flash = '<div class="msg okm">🎉 ¡Pago recibido! Te hemos enviado la confirmación por email.</div>'; return render(); }
     }
     payRet = null;
