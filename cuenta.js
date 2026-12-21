@@ -68,7 +68,8 @@
   // ------------------------------------------------------------ entrar
   function loginView(email) {
     who.textContent = ''; logoutBtn.classList.add('hidden');
-    main.innerHTML =
+    var fl = flash; flash = '';
+    main.innerHTML = fl +
       (pairCode ? '<div class="msg info">📺 Entra con tu cuenta para activar la tele.</div>' : '') +
       '<div class="card"><h1>Entra o crea tu cuenta</h1><p class="muted">Sin contraseñas: te enviamos un código a tu email cada vez que entras en un aparato nuevo.</p>' +
       '<form id="f1"><div class="f"><label for="em">Tu email</label><input id="em" type="email" autocomplete="email" inputmode="email" required placeholder="tu@email.com" value="' + esc(email || '') + '"></div>' +
@@ -85,8 +86,8 @@
       codeView(em);
     };
   }
-  function codeView(email) {
-    main.innerHTML = '<div class="card center"><div class="big-ico">📬</div><h2>Mira tu correo</h2><p class="muted">Te hemos enviado un código a <b>' + esc(email) + '</b>.</p>' +
+  function codeView(email, banner) {
+    main.innerHTML = (banner || '') + '<div class="card center"><div class="big-ico">📬</div><h2>Mira tu correo</h2><p class="muted">Te hemos enviado un código a <b>' + esc(email) + '</b>.</p>' +
       '<form id="f2"><div class="f"><input id="cd" class="code-in" inputmode="numeric" autocomplete="one-time-code" maxlength="10" required placeholder="······"></div>' +
       '<div id="m2"></div><button class="btn full">Entrar</button></form>' +
       '<div class="msg info" style="text-align:left;margin-top:16px">📭 <b>¿No te llega?</b> Puede tardar un par de minutos. Mira en <b>Spam</b>, <b>Correo no deseado</b> o <b>Promociones</b>, y busca un correo de <b>info@tvshow.es</b>.</div>' +
@@ -119,10 +120,40 @@
     };
   }
 
+  // ------------------------------------------------------------ compra sin registrarse
+  function guestView(ps) {
+    who.textContent = ''; logoutBtn.classList.add('hidden');
+    acc = { guest: true, profile: {}, shop: ps.shop || {}, price: ps.price || null };
+    main.innerHTML = buyView(); bind();
+  }
+  async function afterGuestPay(email) {
+    if (paypalTok) {
+      var tok = paypalTok; paypalTok = null;
+      main.innerHTML = '<div class="card center"><span class="spin"></span><h2 style="margin-top:14px">Confirmando el pago con PayPal…</h2></div>';
+      try { await fn('paypal-capture', { token: tok, pedido: orderId }); payRet = 'ok'; }
+      catch (e) { try { sessionStorage.removeItem('tvs-guest'); } catch (x) {} flash = '<div class="msg err">No se ha podido completar el pago con PayPal. No se te ha cobrado nada; puedes intentarlo de nuevo.</div>'; return load(); }
+    }
+    try { sessionStorage.removeItem('tvs-guest'); } catch (x) {}
+    var r = await sendCode(email);
+    codeView(email, '<div class="msg okm" style="text-align:left">🎉 <b>¡Pago recibido!</b> Para jugar, entra con el código que te acabamos de enviar a tu email.</div>');
+    if (r.error && !/espera_un_minuto/.test(r.error.message)) msg($('#m2'), errText(r.error) + ' Pulsa «Reenviar código».');
+  }
+
   // ------------------------------------------------------------ cuenta
   async function load() {
     var s = await sb.auth.getSession();
-    if (!s.data.session) return loginView();
+    if (!s.data.session) {
+      // Vuelta del pago de una compra sin registrarse: se manda el código de acceso para entrar y ver la licencia.
+      var ge = ''; try { ge = sessionStorage.getItem('tvs-guest') || ''; } catch (x) {}
+      if (ge && (payRet === 'ok' || paypalTok)) return afterGuestPay(ge);
+      // Compra sin registrarse (Ajustes › Tienda). ?invitado=1 la enseña aunque esté apagada, para probarla.
+      if (!pairCode && !askPair) {
+        var ps = null; try { ps = await rpc('public_settings'); } catch (x) {}
+        var sh = (ps && ps.shop) || {};
+        if (sh.open && sh.quickBuy && (sh.guestBuy || q.has('invitado'))) return guestView(ps);
+      }
+      return loginView();
+    }
     try { acc = await rpc('my_account'); acc.invoices = await rpc('my_invoices').catch(function () { return []; }); } catch (e) { if (/sin_sesion|JWT/i.test(e.message)) { await sb.auth.signOut(); return loginView(); } main.innerHTML = '<div class="msg err">' + errText(e) + '</div>'; return; }
     who.textContent = acc.profile.email; logoutBtn.classList.remove('hidden');
     // Si al registrarse marcó «Quiero recibir novedades», se guarda ahora que ya tiene sesión.
@@ -195,7 +226,7 @@
   function buyView() {
     var pi = priceInfo(), P = pi.P, shop = acc.shop || {};
     var open = shop.open !== false && (shop.stripe !== false || shop.paypal !== false);
-    var q = quick();
+    var q = quick(), g = !!acc.guest;
     var head = '<span class="tag">' + esc(pi.offer ? (P.offerLabel || 'Oferta') : 'Licencia de por vida') + '</span>' +
       '<h1 style="margin-top:10px">Tu concurso en la tele, para siempre</h1>' +
       '<div class="price">' + (pi.offer ? '<s>' + money(P.regular, P.currency) + '</s>' : '') + '<b>' + money(pi.cur, P.currency) + '</b><span class="muted small">' + (P.vatIncluded === false ? 'IVA no incluido' : 'IVA incluido') + ' · pago único</span></div>' +
@@ -211,6 +242,11 @@
     if (!q) return '<div class="card hl">' + head + '</div>' +
       '<div class="card"><h3>Datos para la factura</h3><p class="small muted">Los necesitamos para emitir tu factura.</p>' + billingForm() + terms + nomkt + buttons + '</div>' +
       '<div class="card"><h3>🎁 ¿Tienes un código?</h3><p class="small muted">Si te han regalado el juego o lo compraste en otra tienda, escribe aquí tu código.</p>' + redeem + '</div>' + testCard();
+    if (g) return '<div class="card hl">' + head +
+      '<div class="f" style="margin-top:14px"><label for="gem">Tu email (ahí te llega la licencia)</label><input id="gem" type="email" autocomplete="email" inputmode="email" required placeholder="tu@email.com"></div>' +
+      terms + buttons + nomkt +
+      '<p class="small muted">Te enviamos una factura simplificada. ¿Necesitas factura completa con tus datos? <button class="link" data-login>Entra con tu email</button> antes de pagar.</p></div>' +
+      '<div class="card center"><p class="small" style="margin:0">¿Ya tienes cuenta o un código de regalo? <button class="link" data-login>Entra con tu email</button></p></div>';
     // Compra rápida: todo en una tarjeta, con los botones de pago justo debajo del precio. La factura completa y el código de regalo, plegados.
     return '<div class="card hl">' + head +
       '<label class="check small"><input type="checkbox" id="fullInv"' + (hasBilling() ? ' checked' : '') + '> <span class="muted">Necesito factura completa con mis datos (empresa, autónomo o fuera de España). Si no, te enviamos una factura simplificada.</span></label>' +
@@ -221,7 +257,7 @@
   // Compra rápida (ajuste de la tienda): sin datos fiscales, con factura simplificada. Solo España y hasta 400 €.
   function quick() { var shop = acc.shop || {}; return shop.quickBuy === true && priceInfo().cur <= 400; }
   function hasBilling() { var p = acc.profile || {}; return !!(p.bill_name && p.bill_doc && p.bill_address); }
-  function fullInvoice() { var c = $('#fullInv'); return !quick() || !c || c.checked; }
+  function fullInvoice() { if (acc.guest) return false; var c = $('#fullInv'); return !quick() || !c || c.checked; }
 
   // ------------------------------------------------------------ datos de facturación
   // Todos los países, con el nombre en español y ordenados (se guarda el código ISO-3 que pide Facturantia).
@@ -326,6 +362,7 @@
       var b = readBilling(); if (checkBilling(b).length) return msg($('#mb'), 'Revisa los campos marcados en rojo.');
       busy(sbtn, true); await rpc('save_billing', { p: b }); busy(sbtn, false); msg($('#mb'), 'Datos guardados.', 'okm');
     };
+    bindLogin();
     main.querySelectorAll('[data-pay]').forEach(function (b) { b.onclick = function () { pay(b.dataset.pay, b); }; });
     main.querySelectorAll('[data-test]').forEach(function (b) {
       b.onclick = async function () { // sin píxel de Meta: no es una venta
@@ -343,6 +380,8 @@
       } catch (err) { busy(b, false); msg($('#mr'), errText(err)); }
     };
   }
+
+  function bindLogin() { main.querySelectorAll('[data-login]').forEach(function (b) { b.onclick = function () { var e = $('#gem'); loginView(e ? e.value.trim() : ''); }; }); }
 
   // El PDF lo descarga el servidor (sin enlaces con datos de acceso) y llega aquí como archivo.
   async function downloadPdf(id, btn) {
@@ -376,6 +415,23 @@
     if (full && checkBilling(b).length) return msg(m, 'Revisa los datos de facturación marcados en rojo.');
     if (!$('#terms').checked) { var tb = $('#termsBox'); tb.classList.add('need'); tb.scrollIntoView({ behavior: 'smooth', block: 'center' }); setTimeout(function () { tb.classList.remove('need'); }, 1600); return msg(m, 'Marca la casilla de las condiciones para pagar.'); }
     if (b) b.terms = true;
+    if (acc.guest) {
+      var ge = ($('#gem').value || '').trim().toLowerCase();
+      if (!/^[^\s@]+@[^\s@]+\.[^\s@]{2,}$/.test(ge)) { $('#gem').classList.add('bad'); $('#gem').focus(); return msg(m, 'Escribe tu email: ahí te llega la licencia.'); }
+      busy(btn, true); msg(m, '');
+      try {
+        var nm0 = $('#nomkt');
+        var rg = await fn('checkout', { provider: provider, email: ge, simplified: true, terms: true, nomkt: !!(nm0 && nm0.checked) });
+        try { sessionStorage.setItem('tvs-guest', ge); } catch (x) {}
+        if (window.TVSPixel) { TVSPixel.track('InitiateCheckout', Object.assign(pixelData(), { payment_method: provider })); if (TVSPixel.active()) await new Promise(function (ok) { setTimeout(ok, 400); }); }
+        location.href = rg.url;
+      } catch (e) {
+        busy(btn, false);
+        if (e.message === 'email_con_licencia') { msg(m, 'Ese email ya tiene la licencia. <button class="link" data-login>Entra con tu email</button> para jugar.', 'info'); return bindLogin(); }
+        msg(m, errText(e));
+      }
+      return;
+    }
     // Comprador: recibirá novedades salvo que marque «No quiero» (null = sin oponerse, sin pedirlo expresamente).
     var nm = $('#nomkt'); if (nm && nm.checked !== !!acc.profile.marketing_no) { try { await rpc('set_marketing', { p_ok: nm.checked ? false : null }); acc.profile.marketing_no = nm.checked; } catch (x) {} }
     busy(btn, true); msg(m, '');

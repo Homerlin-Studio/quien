@@ -7,12 +7,14 @@ Deno.serve(async (req) => {
   const pre = preflight(req); if (pre) return pre;
   try {
     const user = await caller(req);
-    if (!user) return json({ error: 'sin_sesion' }, 401);
     const { token, pedido } = await req.json().catch(() => ({}));
     if (!token) return json({ error: 'falta_token' }, 400);
     const db = admin();
     const { data: order } = await db.from('orders').select('*').eq('provider', 'paypal').eq('provider_ref', token).maybeSingle();
-    if (!order || order.user_id !== user.id || (pedido && pedido !== order.id)) return json({ error: 'pedido' }, 404);
+    // Compra sin registrarse: no hay sesión al volver de PayPal; basta el token que PayPal da a quien aprobó el pago.
+    const guestOk = !user && order?.billing?.guest === true && !!pedido && pedido === order.id;
+    if (!user && !guestOk) return json({ error: 'sin_sesion' }, 401);
+    if (!order || (user && order.user_id !== user.id) || (pedido && pedido !== order.id)) return json({ error: 'pedido' }, 404);
     if (order.status === 'paid') return json({ ok: true });
     const cap = await paypalCapture(token);
     if (cap.orderId !== order.id) return json({ error: 'pedido_distinto' }, 409);
