@@ -223,7 +223,7 @@
     $('#of').onchange = function () { ordersFilter = this.value; ordersPage = 0; loadOrders(); };
     $('#expO').onclick = async function () {
       var r = await rpc('admin_orders', { p_search: ordersSearch, p_status: ordersFilter, p_limit: 500, p_offset: 0 });
-      download('pedidos.csv', csv([['numero', 'fecha', 'email', 'nombre', 'nif', 'importe', 'metodo', 'estado', 'factura', 'referencia']].concat(r.rows.map(function (o) { return [o.number, o.created_at, o.email, o.billing.bill_name, o.billing.bill_doc, (o.amount_cents / 100).toFixed(2).replace('.', ','), o.provider, o.status, o.invoice_number, o.provider_ref]; }))));
+      download('pedidos.csv', csv([['numero', 'fecha', 'email', 'nombre', 'nif', 'importe', 'metodo', 'estado', 'factura', 'referencia']].concat(r.rows.map(function (o) { return [o.number, o.created_at, o.email, o.billing.simplified ? 'factura simplificada' : o.billing.bill_name, o.billing.bill_doc, (o.amount_cents / 100).toFixed(2).replace('.', ','), o.provider, o.status, o.invoice_number, o.provider_ref]; }))));
     };
     await loadOrders();
   }
@@ -234,7 +234,7 @@
       (r.rows.length ? r.rows.map(function (o) {
         var inv = o.invoice_number ? (o.invoice_url ? '<a target="_blank" rel="noopener" href="' + esc(o.invoice_url) + '">' + esc(o.invoice_number) + '</a>' : esc(o.invoice_number))
           : o.status === 'paid' ? '<span class="pill r" title="' + esc(o.invoice_error || '') + '">sin factura</span> <button class="btn ghost sm" data-inv="' + o.id + '">Reintentar</button>' : '';
-        return '<tr><td class="mono">' + o.number + '</td><td>' + date(o.created_at) + '</td><td><b>' + esc(o.email) + '</b><br><span class="small muted">' + esc(o.billing.bill_name || '') + ' · ' + esc(o.billing.bill_doc || '') + '</span></td><td>' + money(o.amount_cents) + '</td><td>' + esc(o.provider) + '</td><td>' + (st[o.status] || o.status) + '</td><td>' + inv + (o.invoice_error && !o.invoice_number ? '<br><span class="small muted">' + esc(o.invoice_error.slice(0, 120)) + '</span>' : '') + '</td></tr>';
+        return '<tr><td class="mono">' + o.number + '</td><td>' + date(o.created_at) + '</td><td><b>' + esc(o.email) + '</b><br><span class="small muted">' + (o.billing.simplified ? 'Factura simplificada' : esc(o.billing.bill_name || '') + ' · ' + esc(o.billing.bill_doc || '')) + '</span></td><td>' + money(o.amount_cents) + '</td><td>' + esc(o.provider) + '</td><td>' + (st[o.status] || o.status) + '</td><td>' + inv + (o.invoice_error && !o.invoice_number ? '<br><span class="small muted">' + esc(o.invoice_error.slice(0, 120)) + '</span>' : '') + '</td></tr>';
       }).join('') : '<tr><td colspan="7" class="muted center">Sin pedidos</td></tr>') + '</tbody></table></div>' + pager(r.total, ordersPage, function (p) { ordersPage = p; loadOrders(); });
     bindPager();
     $$('[data-inv]').forEach(function (b) {
@@ -271,7 +271,7 @@
         if (i.status === 'emitida' && aeatBad && i.kind === 'ordinaria' && !i.superseded_by) act = '<button class="btn gold sm" data-ireissue="' + i.id + '" data-num="' + esc(i.number || '') + '" data-order="' + i.order_id + '">Reemitir</button>';
         else if (i.status === 'emitida') act = (i.pdf_ref ? '<button class="btn ghost sm" data-ipdf="' + i.id + '">PDF</button> ' : '') + (i.kind === 'ordinaria' ? '<button class="btn ghost sm" data-irect="' + i.id + '" data-ext="' + esc(i.external_id) + '" data-num="' + esc(i.number || '') + '" data-tot="' + i.total_cents + '">Rectificar</button>' : '');
         return '<tr><td class="mono">' + esc(i.external_id) + (i.kind === 'rectificativa' ? ' <span class="pill y">rect.</span>' : '') + '</td><td>' + (i.number ? esc(i.number) : '—') + '</td>' +
-          '<td class="mono">' + i.order_number + '</td><td>' + esc(i.email) + '<br><span class="small muted">' + esc(i.billing.bill_name || '') + '</span></td><td class="small">' + treat(i) + '</td><td>' + money(i.base_cents) + '</td><td>' + money(i.tax_cents) + '</td><td><b>' + money(i.total_cents) + '</b></td>' +
+          '<td class="mono">' + i.order_number + '</td><td>' + esc(i.email) + '<br><span class="small muted">' + (i.billing.simplified ? 'Factura simplificada' : esc(i.billing.bill_name || '')) + '</span></td><td class="small">' + treat(i) + '</td><td>' + money(i.base_cents) + '</td><td>' + money(i.tax_cents) + '</td><td><b>' + money(i.total_cents) + '</b></td>' +
           '<td>' + (INV_ST[i.status] || i.status) + (i.superseded_by ? ' <span class="pill">sustituida</span>' : i.aeat_status === 'rechazada' ? ' <span class="pill r">rechazada por Hacienda</span>' : i.aeat_status === 'aceptada_con_errores' ? ' <span class="pill y">Hacienda: con errores</span>' : '') + ' <button class="link small" data-iatt="' + i.id + '">' + i.attempts + ' intento(s)</button>' + (i.last_error ? '<br><span class="small muted">' + esc(i.last_error.slice(0, 140)) + '</span>' : '') + '</td><td>' + act + '</td></tr>';
       }).join('') : '<tr><td colspan="10" class="muted center">Sin facturas</td></tr>') + '</tbody></table></div>' + pager(r.total, invPage, function (p) { invPage = p; loadInvoices(); });
     bindPager();
@@ -397,6 +397,7 @@
       '<div class="card"><h3>🛒 Tienda</h3><form id="fsh"><label class="check"><input type="checkbox" id="so"' + (S.open ? ' checked' : '') + '> Tienda abierta (si está cerrada, la web dice «¡Ya casi está!» y solo se pueden canjear códigos)</label>' +
       '<label class="check"><input type="checkbox" id="ss"' + (S.stripe !== false ? ' checked' : '') + '> Pago con tarjeta / Google Pay (Stripe)</label>' +
       '<label class="check"><input type="checkbox" id="sp"' + (S.paypal !== false ? ' checked' : '') + '> Pago con PayPal</label>' +
+      '<label class="check"><input type="checkbox" id="sq"' + (S.quickBuy ? ' checked' : '') + '> Compra rápida: por defecto solo se pide el email y se emite una factura simplificada (solo España, hasta 400 €). Quien quiera factura completa marca la casilla y rellena sus datos.</label>' +
       '<div class="f"><label>Nombre del producto (aparece en el pago y en la factura)</label><input id="sn" value="' + esc(S.productName || '') + '"></div><div id="msh"></div><button class="btn">Guardar tienda</button></form></div>' +
       '<div class="card"><h3>📄 Facturación (Facturantia)</h3><form id="fin">' +
       '<label class="check"><input type="checkbox" id="ie"' + (I.enabled ? ' checked' : '') + '> Emisión activada</label>' +
@@ -416,7 +417,7 @@
       '<div class="f"><label>Pantallas al mes a partir de las que marcar una cuenta</label><input id="am" type="number" min="1" value="' + (A.maxDevices30d || 4) + '"></div></div><div id="mal"></div>' +
       '<div class="row"><button class="btn">Guardar avisos</button><button type="button" class="btn ghost sm" id="testMail">Enviarme un correo de prueba</button></div></form></div>';
     $('#fpr').onsubmit = save('price', function () { return { regular: +$('#pr').value, offer: +$('#po').value, offerActive: $('#pa').checked, offerLabel: $('#pl').value.trim(), currency: 'EUR', vatIncluded: true, vatRate: +$('#pv').value }; }, '#mpr');
-    $('#fsh').onsubmit = save('shop', function () { return { open: $('#so').checked, stripe: $('#ss').checked, paypal: $('#sp').checked, productName: $('#sn').value.trim() || '¿Quién lo sabe? · Licencia de por vida' }; }, '#msh');
+    $('#fsh').onsubmit = save('shop', function () { return { open: $('#so').checked, stripe: $('#ss').checked, paypal: $('#sp').checked, quickBuy: $('#sq').checked, productName: $('#sn').value.trim() || '¿Quién lo sabe? · Licencia de por vida' }; }, '#msh');
     $('#fin').onsubmit = save('invoicing', function () { return { enabled: $('#ie').checked, admin_only: $('#ia').checked, prefix: $('#ip').value.trim().toUpperCase(), auid: $('#iu').value.trim(), serie: $('#isr').value.trim(), serie_rect: $('#isrr').value.trim(), roi: $('#iroi').checked, oss: $('#ioss').checked }; }, '#min');
     $('#foss').onsubmit = save('oss_rates', function () { var o = {}; $$('[data-oss]').forEach(function (i) { o[i.dataset.oss] = +i.value; }); return o; }, '#moss');
     $('#ftx').onsubmit = save('tax_texts', function () { var o = {}; $$('[data-tx]').forEach(function (i) { o[i.dataset.tx] = i.value.trim(); }); return o; }, '#mtx');

@@ -8,6 +8,7 @@ const n2 = (v: number) => v.toFixed(2);
 const EU = ['AUT', 'BEL', 'BGR', 'HRV', 'CYP', 'CZE', 'DNK', 'EST', 'FIN', 'FRA', 'DEU', 'GRC', 'HUN', 'IRL', 'ITA', 'LVA', 'LTU', 'LUX', 'MLT', 'NLD', 'POL', 'PRT', 'ROU', 'SVK', 'SVN', 'SWE'];
 
 export type Billing = {
+  simplified?: boolean; // compra rápida sin datos fiscales: factura simplificada (F2) sin identificar al destinatario
   bill_type: 'F' | 'J'; bill_name: string; bill_doc_type: string; bill_doc: string;
   bill_address: string; bill_zip: string; bill_city: string; bill_province: string; bill_country: string; email?: string;
 };
@@ -27,6 +28,18 @@ export type InvoiceInput = {
   rect?: { numero: string; ejercicio: string; fecha: string; motivo: string; tipo: 'I' | 'S' };
 };
 
+// Factura simplificada (art. 4 y 7 RD 1619/2012): sin datos del cliente, solo en España y hasta 400 € IVA incluido.
+// En F2 sin identificación del destinatario (art. 6.1.d, <factura_simplificada_art_61d>) la AEAT no recibe datos del
+// cliente, pero el esquema de Facturantia exige el bloque <cliente>: va una ficha genérica que solo vive en Facturantia
+// (el mismo criterio que Sketch8, con marcador SINDOC). Si se rectifica, la rectificativa es R5.
+export const SIMPLIFIED_MAX_CENTS = 40000;
+export const SIMPLIFIED_DOC = 'SINDOC';
+export const isSimplified = (b: { simplified?: unknown } | null | undefined) => b?.simplified === true;
+const SIMPLIFIED_CLIENT: Billing = {
+  bill_type: 'F', bill_name: 'Cliente sin identificar', bill_doc_type: '06', bill_doc: SIMPLIFIED_DOC,
+  bill_address: 'No consta', bill_zip: '00000', bill_city: 'No consta', bill_province: 'No consta', bill_country: 'ESP',
+};
+
 // Bloque <fiscalidad_especial> por tratamiento (CLAVE_REGIMEN_TYPE y TIPO_OPERACION_TYPE del XSD).
 const FISCAL: Record<string, { clave: string; tipo: string; taxBlock: boolean }> = {
   nacional: { clave: '01', tipo: 'S1', taxBlock: true },
@@ -41,17 +54,21 @@ const FISCAL: Record<string, { clave: string; tipo: string; taxBlock: boolean }>
 export function buildXml(o: InvoiceInput) {
   if (o.baseCents + o.taxCents !== o.totalCents) throw new Error('importes que no cuadran');
   const tr = o.treatment || 'nacional', F = FISCAL[tr];
+  const simp = isSimplified(o.billing);
+  if (simp && tr !== 'nacional') throw new Error('factura simplificada solo para ventas en España');
+  if (simp && Math.abs(o.totalCents) > SIMPLIFIED_MAX_CENTS) throw new Error('factura simplificada por encima de 400 €');
   if (!F.taxBlock && o.taxCents !== 0) throw new Error('tratamiento sin IVA con cuota distinta de 0');
   const day = o.date.toLocaleDateString('sv-SE', { timeZone: 'Europe/Madrid' }); // AAAA-MM-DD en hora de Madrid
-  const b = o.billing;
+  const b: InvoiceInput['billing'] = simp ? { ...SIMPLIFIED_CLIENT, email: o.billing.email } : o.billing;
   const country = (b.bill_country || 'ESP').toUpperCase();
   const residence = country === 'ESP' ? 'R' : EU.includes(country) ? 'U' : 'E';
   const reverse = tr === 'ue_b2b' && !!b.bill_vat_eu;
   const docNum = reverse ? b.bill_vat_eu! : b.bill_doc;
-  const docType = country === 'ESP' ? (/^[XYZ]/i.test(b.bill_doc) ? 'nie' : 'nif') : reverse ? '02' : '04';
+  const docType = simp ? b.bill_doc_type : country === 'ESP' ? (/^[XYZ]/i.test(b.bill_doc) ? 'nie' : 'nif') : reverse ? '02' : '04';
   const company = b.bill_type === 'J';
   const parts = b.bill_name.trim().split(/\s+/);
-  const nombre = company || parts.length < 2 ? b.bill_name.trim() : parts[0], apellidos = company || parts.length < 2 ? '' : parts.slice(1).join(' ');
+  const whole = company || simp || parts.length < 2;
+  const nombre = whole ? b.bill_name.trim() : parts[0], apellidos = whole ? '' : parts.slice(1).join(' ');
   const cut = (v: unknown, n: number) => x(String(v ?? '').slice(0, n));
   const eur = (c: number) => n2(c / 100);
   const fiscal = tr === 'nacional' ? null : { ...F, just: (o.justification || '').slice(0, 2500) };
@@ -75,7 +92,8 @@ export function buildXml(o: InvoiceInput) {
     <fecha_emision>${day}</fecha_emision>
     <fecha_vencimiento>${day}</fecha_vencimiento>
     <descripcion_general>${cut(o.concept, 500)}</descripcion_general>
-    <tipo_factura>${r ? 'R1' : 'F1'}</tipo_factura>${r ? `
+    <tipo_factura>${r ? (simp ? 'R5' : 'R1') : simp ? 'F2' : 'F1'}</tipo_factura>${simp && !r ? `
+    <factura_simplificada_art_61d>1</factura_simplificada_art_61d>` : ''}${r ? `
     <factura_rectificativa>1</factura_rectificativa>
     <factura_rectificativa_numero>${cut(r.numero, 20)}</factura_rectificativa_numero>
     <factura_rectificativa_ejercicio>${cut(r.ejercicio, 4)}</factura_rectificativa_ejercicio>
@@ -99,7 +117,7 @@ export function buildXml(o: InvoiceInput) {
       <cp>${cut(b.bill_zip, 5)}</cp>${b.phone ? `
       <telefono>${cut(b.phone, 15)}</telefono>` : ''}${b.email ? `
       <email>${cut(b.email, 100)}</email>
-      <persona_contacto>${cut(b.bill_name, 50)}</persona_contacto>` : ''}
+      <persona_contacto>${cut(simp ? b.email : b.bill_name, 50)}</persona_contacto>` : ''}
     </cliente>
     <conceptos>
       <concepto>

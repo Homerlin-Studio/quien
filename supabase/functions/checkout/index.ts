@@ -10,11 +10,12 @@ Deno.serve(async (req) => {
   try {
     const user = await caller(req);
     if (!user) return json({ error: 'sin_sesion' }, 401);
-    const { provider } = (await req.json().catch(() => ({}))) as { provider?: 'stripe' | 'paypal' };
+    const body = (await req.json().catch(() => ({}))) as { provider?: 'stripe' | 'paypal'; simplified?: boolean; terms?: boolean };
+    const provider = body.provider;
     if (provider !== 'stripe' && provider !== 'paypal') return json({ error: 'proveedor' }, 400);
 
     const db = admin();
-    const shop = await getSetting<{ open?: boolean; stripe?: boolean; paypal?: boolean; productName?: string }>(db, 'shop');
+    const shop = await getSetting<{ open?: boolean; stripe?: boolean; paypal?: boolean; productName?: string; quickBuy?: boolean }>(db, 'shop');
     if (!shop.open) return json({ error: 'tienda_cerrada' }, 403);
     if (shop[provider] === false) return json({ error: 'metodo_no_disponible' }, 403);
     const keys = provider === 'stripe' ? ['STRIPE_SECRET_KEY'] : ['PAYPAL_CLIENT_ID', 'PAYPAL_SECRET'];
@@ -24,12 +25,24 @@ Deno.serve(async (req) => {
     if (prof.blocked) return json({ error: 'bloqueado' }, 403);
     const { data: lic } = await db.from('licenses').select('active').eq('user_id', user.id).maybeSingle();
     if (lic?.active) return json({ error: 'ya_tiene_licencia' }, 409);
-    const missing = billingMissing(prof);
-    if (missing.length) return json({ error: 'faltan_datos', missing }, 400);
-    if (!prof.terms_accepted_at) return json({ error: 'condiciones' }, 400);
+    // Compra rápida: sin datos fiscales; se emitirá una factura simplificada (solo España, hasta 400 €).
+    const simplified = body.simplified === true && shop.quickBuy === true;
+    if (body.simplified === true && !simplified) return json({ error: 'compra_rapida_no_disponible' }, 403);
+    if (simplified) {
+      // En la compra rápida no se guarda el perfil fiscal (para no borrar uno anterior): la aceptación llega aquí.
+      if (body.terms !== true && !prof.terms_accepted_at) return json({ error: 'condiciones' }, 400);
+      if (body.terms === true) await db.from('profiles').update({ terms_accepted_at: new Date().toISOString() }).eq('id', user.id);
+    } else {
+      const missing = billingMissing(prof);
+      if (missing.length) return json({ error: 'faltan_datos', missing }, 400);
+      if (!prof.terms_accepted_at) return json({ error: 'condiciones' }, 400);
+    }
 
     const price = await currentPrice(db);
-    const billing = Object.fromEntries(SNAPSHOT_FIELDS.map((k) => [k, prof[k]]));
+    if (simplified && price.cents > 40000) return json({ error: 'compra_rapida_no_disponible' }, 403);
+    const billing = simplified
+      ? { simplified: true, bill_country: 'ESP' }
+      : Object.fromEntries(SNAPSHOT_FIELDS.map((k) => [k, prof[k]]));
     const { data: order, error } = await db.from('orders').insert({
       user_id: user.id, email: prof.email, provider, amount_cents: price.cents, currency: price.currency, billing,
     }).select().single();
