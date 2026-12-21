@@ -212,7 +212,7 @@
         : '<div class="msg info">🎬 La tienda abre en unos días. Si tienes un código de regalo, ya puedes canjearlo aquí abajo.</div>') +
       '</div>' +
       '<div class="card"><h3>🎁 ¿Tienes un código?</h3><p class="small muted">Si te han regalado el juego o lo compraste en otra tienda, escribe aquí tu código.</p>' +
-      '<form id="fr"><div class="f"><input id="rc" class="mono" style="font-size:20px;letter-spacing:2px;text-transform:uppercase" placeholder="TVS-XXXX-XXXX-XXXX" required autocapitalize="characters"></div><div id="mr"></div><button class="btn full turq">Activar mi licencia</button></form></div>';
+      '<form id="fr"><div class="f"><input id="rc" class="mono" style="font-size:20px;letter-spacing:2px;text-transform:uppercase" placeholder="TVS-XXXX-XXXX-XXXX" required autocapitalize="characters"></div><div id="mr"></div><button class="btn full turq">Activar mi licencia</button></form></div>' + testCard();
   }
 
   // Compra rápida (ajuste de la tienda): sin datos fiscales, con factura simplificada. Solo España y hasta 400 €.
