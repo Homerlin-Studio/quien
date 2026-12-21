@@ -233,7 +233,7 @@
       '<ul class="steps" style="margin-top:12px"><li>Hasta 8 concursantes con su móvil, sin descargas.</li><li>Miles de preguntas en tres niveles a la vez y retos de voz, movimiento y cámara.</li><li>Sin suscripción: pagas una vez y es tuyo.</li></ul>';
     var terms = '<label class="check" id="termsBox"><input type="checkbox" id="terms"> <span>Acepto las <a href="legal.html#condiciones" target="_blank">condiciones</a> y la <a href="legal.html#privacidad" target="_blank">privacidad</a>, y quiero la licencia al instante (al activarse se pierde el derecho de desistimiento).</span></label>';
     var buttons = open ? '<div id="mb"></div><div style="display:grid;gap:12px">' +
-        (shop.stripe !== false ? '<button class="btn full gold" data-pay="stripe">💳 Pagar ' + money(pi.cur, P.currency) + ' con tarjeta o Google Pay</button>' : '') +
+        (shop.stripe !== false ? '<button class="btn full gold" data-pay="stripe">💳 Pagar ' + money(pi.cur, P.currency) + ' con tarjeta, Apple Pay o Google Pay</button>' : '') +
         (shop.paypal !== false ? '<button class="btn full paypal" data-pay="paypal">Pagar con <b>PayPal</b></button>' : '') + '</div>' +
         '<p class="small muted center">🔒 Pago seguro con Stripe o PayPal. Tu licencia se activa al momento.</p>'
       : '<div class="msg info">🎬 La tienda abre en unos días. Si tienes un código de activación de licencia, ya puedes usarlo.</div>';
