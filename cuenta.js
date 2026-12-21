@@ -33,6 +33,7 @@
     var map = {
       sin_sesion: 'Tu sesión ha caducado. Vuelve a entrar.', tienda_cerrada: 'La tienda aún no está abierta.',
       faltan_datos: 'Faltan datos de facturación.', condiciones: 'Tienes que aceptar las condiciones.',
+      compra_rapida_no_disponible: 'La compra rápida no está disponible ahora: marca «Quiero factura completa» y rellena tus datos.',
       ya_tiene_licencia: 'Ya tienes la licencia activa.', metodo_no_disponible: 'Ese método de pago no está disponible ahora.',
       bloqueado: 'Tu cuenta está bloqueada. Escríbenos.',
       espera_un_minuto: 'Ya te hemos enviado un código hace nada. Espera un minuto antes de pedir otro.',
@@ -189,7 +190,11 @@
       '<h1 style="margin-top:10px">Tu concurso en la tele, para siempre</h1>' +
       '<div class="price">' + (pi.offer ? '<s>' + money(P.regular, P.currency) + '</s>' : '') + '<b>' + money(pi.cur, P.currency) + '</b><span class="muted small">' + (P.vatIncluded === false ? 'IVA no incluido' : 'IVA incluido') + ' · pago único</span></div>' +
       '<ul class="steps" style="margin-top:12px"><li>Hasta 8 concursantes con su móvil, sin descargas.</li><li>Miles de preguntas en tres niveles a la vez y retos de voz, movimiento y cámara.</li><li>Sin suscripción: pagas una vez y es tuyo.</li></ul></div>' +
-      '<div class="card"><h3>Datos para la factura</h3><p class="small muted">Los necesitamos para emitir tu factura.</p>' + billingForm() +
+      (quick() ? '<div class="card"><h3>Tu factura</h3>' +
+        '<p class="small muted" id="simpTxt">Para comprar solo necesitas tu email. Te enviaremos una factura simplificada, sin datos personales, válida para compras desde España.</p>' +
+        '<label class="check"><input type="checkbox" id="fullInv"' + (hasBilling() ? ' checked' : '') + '> <span>Quiero factura completa con mis datos fiscales (empresas, autónomos o compras desde fuera de España)</span></label>' +
+        '<div id="fullBox"' + (hasBilling() ? '' : ' class="hidden"') + '>' + billingForm() + '</div>'
+        : '<div class="card"><h3>Datos para la factura</h3><p class="small muted">Los necesitamos para emitir tu factura.</p>' + billingForm()) +
       '<label class="check"><input type="checkbox" id="terms"> <span>Acepto las <a href="legal.html#condiciones" target="_blank">condiciones de venta</a> y la <a href="legal.html#privacidad" target="_blank">política de privacidad</a>, y pido que la licencia se active de inmediato, sabiendo que al hacerlo pierdo el derecho de desistimiento.</span></label>' +
       (acc.profile.marketing_ok ? '' : '<label class="check"><input type="checkbox" id="nomkt"' + (acc.profile.marketing_no ? ' checked' : '') + '> <span class="muted">No quiero recibir por email novedades, retos nuevos ni ofertas de tvshow.es.</span></label>') +
       '<div id="mb"></div>' +
@@ -202,6 +207,11 @@
       '<div class="card"><h3>🎁 ¿Tienes un código?</h3><p class="small muted">Si te han regalado el juego o lo compraste en otra tienda, escribe aquí tu código.</p>' +
       '<form id="fr"><div class="f"><input id="rc" class="mono" style="font-size:20px;letter-spacing:2px;text-transform:uppercase" placeholder="TVS-XXXX-XXXX-XXXX" required autocapitalize="characters"></div><div id="mr"></div><button class="btn full turq">Activar mi licencia</button></form></div>';
   }
+
+  // Compra rápida (ajuste de la tienda): sin datos fiscales, con factura simplificada. Solo España y hasta 400 €.
+  function quick() { var shop = acc.shop || {}; return shop.quickBuy === true && priceInfo().cur <= 400; }
+  function hasBilling() { var p = acc.profile || {}; return !!(p.bill_name && p.bill_doc && p.bill_address); }
+  function fullInvoice() { var c = $('#fullInv'); return !quick() || !c || c.checked; }
 
   // ------------------------------------------------------------ datos de facturación
   // Todos los países, con el nombre en español y ordenados (se guarda el código ISO-3 que pide Facturantia).
@@ -271,6 +281,8 @@
       $('#vatBox').classList.toggle('hidden', !(j && EU.indexOf($('#b_country').value) >= 0));
     };
     t.onchange = lab; $('#b_country').onchange = lab; lab();
+    var fi = $('#fullInv'); if (fi) fi.onchange = function () { $('#fullBox').classList.toggle('hidden', !fi.checked); $('#simpTxt').classList.toggle('hidden', fi.checked); };
+    if (fi && fi.checked) $('#simpTxt').classList.add('hidden');
     zip.oninput = function () { if ($('#b_country').value === 'ESP' && /^\d{5}$/.test(zip.value)) { var p = PROV[+zip.value.slice(0, 2)]; if (p) $('#b_prov').value = p; } };
   }
 
@@ -344,16 +356,17 @@
   }
 
   async function pay(provider, btn) {
-    var b = readBilling(), m = $('#mb');
-    if (checkBilling(b).length) return msg(m, 'Revisa los datos de facturación marcados en rojo.');
+    var full = fullInvoice(), b = full ? readBilling() : null, m = $('#mb');
+    if (full && checkBilling(b).length) return msg(m, 'Revisa los datos de facturación marcados en rojo.');
     if (!$('#terms').checked) return msg(m, 'Para continuar, acepta las condiciones de venta.');
-    b.terms = true;
+    if (b) b.terms = true;
     // Comprador: recibirá novedades salvo que marque «No quiero» (null = sin oponerse, sin pedirlo expresamente).
     var nm = $('#nomkt'); if (nm && nm.checked !== !!acc.profile.marketing_no) { try { await rpc('set_marketing', { p_ok: nm.checked ? false : null }); acc.profile.marketing_no = nm.checked; } catch (x) {} }
     busy(btn, true); msg(m, '');
     try {
-      await rpc('save_billing', { p: b });
-      var r = await fn('checkout', { provider: provider });
+      // Factura completa: se guardan los datos fiscales. Compra rápida: no se toca el perfil (factura simplificada).
+      if (full) await rpc('save_billing', { p: b });
+      var r = await fn('checkout', full ? { provider: provider } : { provider: provider, simplified: true, terms: true });
       if (window.TVSPixel) {
         TVSPixel.track('InitiateCheckout', Object.assign(pixelData(), { payment_method: provider }));
         if (TVSPixel.active()) await new Promise(function (ok) { setTimeout(ok, 400); }); // que salga antes de ir a la pasarela

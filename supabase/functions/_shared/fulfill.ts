@@ -81,7 +81,7 @@ async function adminNotice(db: SupabaseClient, orderId: string) {
   const body = `<p>Nueva compra en tvshow.es.</p>
 <p><b>Pedido nº ${o.number}</b> · ${money(o.amount_cents, o.currency)} · ${esc(o.provider)}<br>
 Cliente: ${esc(o.email)}<br>
-Facturación: ${esc(b.bill_name || '')} · ${esc(b.bill_doc || '')} · ${esc(b.bill_city || '')} (${esc(b.bill_country || '')})<br>
+Facturación: ${(b as Record<string, unknown>).simplified === true ? 'compra rápida, factura simplificada (sin datos del cliente)' : `${esc(b.bill_name || '')} · ${esc(b.bill_doc || '')} · ${esc(b.bill_city || '')} (${esc(b.bill_country || '')})`}<br>
 Factura: ${o.invoice_number ? esc(o.invoice_number) : 'pendiente'}</p>
 ${button(SITE() + '/admin.html', 'Abrir el panel')}`;
   return sendMail(db, 'aviso_compra', to, `Nueva compra nº ${o.number} · ${money(o.amount_cents, o.currency)}`, layout('Nueva compra', body));

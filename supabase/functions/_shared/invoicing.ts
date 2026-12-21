@@ -5,7 +5,7 @@
 //   hay que comprobarla en Facturantia y resolverla en el panel.
 // - El tratamiento fiscal (España, UE empresa, UE particular OSS, fuera de la UE) se decide aquí, en el servidor.
 import type { SupabaseClient } from 'npm:@supabase/supabase-js@2';
-import { configured, emitInvoice, pdfLink, Uncertain, type Billing } from './facturantia.ts';
+import { configured, emitInvoice, isSimplified, pdfLink, SIMPLIFIED_DOC, Uncertain, type Billing } from './facturantia.ts';
 import { checkVies, decide, EU } from './tax.ts';
 import { env, getSetting } from './util.ts';
 
@@ -28,9 +28,11 @@ export async function issueInvoice(db: SupabaseClient, orderId: string, opts: { 
 
   // Tratamiento fiscal (solo mientras no se ha emitido).
   const b = prep.billing as Billing & { bill_vat_eu?: string };
-  const country = String(b.bill_country || 'ESP').toUpperCase();
+  // Compra rápida (factura simplificada): solo se ofrece para España, así que el tratamiento es siempre nacional.
+  const simp = isSimplified(b);
+  const country = simp ? 'ESP' : String(b.bill_country || 'ESP').toUpperCase();
   let vies: boolean | null = null;
-  if (EU.includes(country) && b.bill_type === 'J' && b.bill_vat_eu) {
+  if (!simp && EU.includes(country) && b.bill_type === 'J' && b.bill_vat_eu) {
     vies = (await checkVies(country, b.bill_vat_eu)).valid;
     if (vies === null) {
       await db.from('invoices').update({ last_error: 'VIES no disponible: se reintentará' }).eq('id', prep.id).in('status', ['pendiente', 'error']);
@@ -79,7 +81,7 @@ export async function emit(db: SupabaseClient, invoiceId: string, provider: stri
       // Fecha de emisión = hoy (las series se comparten con otras apps y la numeración debe ir en orden de fecha).
       date: new Date(), rect,
     });
-    const doc = inv.tax_treatment === 'ue_b2b' && b.bill_vat_eu ? b.bill_vat_eu : b.bill_doc;
+    const doc = isSimplified(b) ? SIMPLIFIED_DOC : inv.tax_treatment === 'ue_b2b' && b.bill_vat_eu ? b.bill_vat_eu : b.bill_doc;
     const pdf = r.pdf || (cfg.auid ? pdfLink(cfg.auid, inv.external_id, doc, inv.ejercicio) : null);
     await db.rpc('invoice_finish', { p_id: inv.id, p_outcome: 'emitida', p_http: r.status, p_msg: r.existed ? 'ya existía en Facturantia: se guarda su número' : 'ok', p_number: r.number, p_qr: r.qr, p_pdf: pdf });
     await db.from('invoices').update({ aeat_status: r.aeat }).eq('id', inv.id);
