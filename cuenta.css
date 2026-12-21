@@ -103,3 +103,5 @@ tr.click:hover td{background:rgba(255,255,255,.04)}
 .danger-zone{border:2px dashed rgba(255,77,94,.5);border-radius:18px;padding:16px;margin-top:18px}
 .codes-out{width:100%;min-height:160px;font-family:ui-monospace,Menlo,Consolas,monospace}
 .pager{display:flex;gap:10px;align-items:center;justify-content:flex-end;margin-top:12px}
+
+.check.need{animation:need .4s 3;border-radius:10px;outline:2px solid #ff4d6d;outline-offset:4px}@keyframes need{50%{transform:translateX(6px)}}

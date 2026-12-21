@@ -92,6 +92,8 @@
       '<div class="msg info" style="text-align:left;margin-top:16px">📭 <b>¿No te llega?</b> Puede tardar un par de minutos. Mira en <b>Spam</b>, <b>Correo no deseado</b> o <b>Promociones</b>, y busca un correo de <b>info@tvshow.es</b>.</div>' +
       '<p class="small"><button class="btn ghost sm" id="again" disabled>Reenviar código</button></p><p class="small"><button class="link" id="back">Cambiar de email</button></p></div>';
     $('#cd').focus();
+    // En cuanto están los 6 dígitos (escritos, pegados o sugeridos por el teclado), entra solo.
+    $('#cd').oninput = function () { var v = this.value.replace(/\D/g, ''); if (v.length === 6 && !this.dataset.sent) { this.dataset.sent = '1'; $('#f2').requestSubmit(); } else if (v.length < 6) delete this.dataset.sent; };
     $('#back').onclick = function () { clearInterval(tick); loginView(email); };
     var left = 60, tick;
     function countdown() {
@@ -193,26 +195,27 @@
   function buyView() {
     var pi = priceInfo(), P = pi.P, shop = acc.shop || {};
     var open = shop.open !== false && (shop.stripe !== false || shop.paypal !== false);
-    return '<div class="card hl"><span class="tag">' + esc(pi.offer ? (P.offerLabel || 'Oferta') : 'Licencia de por vida') + '</span>' +
+    var q = quick();
+    var head = '<span class="tag">' + esc(pi.offer ? (P.offerLabel || 'Oferta') : 'Licencia de por vida') + '</span>' +
       '<h1 style="margin-top:10px">Tu concurso en la tele, para siempre</h1>' +
       '<div class="price">' + (pi.offer ? '<s>' + money(P.regular, P.currency) + '</s>' : '') + '<b>' + money(pi.cur, P.currency) + '</b><span class="muted small">' + (P.vatIncluded === false ? 'IVA no incluido' : 'IVA incluido') + ' · pago único</span></div>' +
-      '<ul class="steps" style="margin-top:12px"><li>Hasta 8 concursantes con su móvil, sin descargas.</li><li>Miles de preguntas en tres niveles a la vez y retos de voz, movimiento y cámara.</li><li>Sin suscripción: pagas una vez y es tuyo.</li></ul></div>' +
-      (quick() ? '<div class="card"><h3>Tu factura</h3>' +
-        '<p class="small muted" id="simpTxt">Para comprar solo necesitas tu email. Te enviaremos una factura simplificada, sin datos personales, válida para compras desde España.</p>' +
-        '<label class="check"><input type="checkbox" id="fullInv"' + (hasBilling() ? ' checked' : '') + '> <span>Quiero factura completa con mis datos fiscales (empresas, autónomos o compras desde fuera de España)</span></label>' +
-        '<div id="fullBox"' + (hasBilling() ? '' : ' class="hidden"') + '>' + billingForm() + '</div>'
-        : '<div class="card"><h3>Datos para la factura</h3><p class="small muted">Los necesitamos para emitir tu factura.</p>' + billingForm()) +
-      '<label class="check"><input type="checkbox" id="terms"> <span>Acepto las <a href="legal.html#condiciones" target="_blank">condiciones de venta</a> y la <a href="legal.html#privacidad" target="_blank">política de privacidad</a>, y pido que la licencia se active de inmediato, sabiendo que al hacerlo pierdo el derecho de desistimiento.</span></label>' +
-      (acc.profile.marketing_ok ? '' : '<label class="check"><input type="checkbox" id="nomkt"' + (acc.profile.marketing_no ? ' checked' : '') + '> <span class="muted">No quiero recibir por email novedades, retos nuevos ni ofertas de tvshow.es.</span></label>') +
-      '<div id="mb"></div>' +
-      (open ? '<div style="display:grid;gap:12px">' +
+      '<ul class="steps" style="margin-top:12px"><li>Hasta 8 concursantes con su móvil, sin descargas.</li><li>Miles de preguntas en tres niveles a la vez y retos de voz, movimiento y cámara.</li><li>Sin suscripción: pagas una vez y es tuyo.</li></ul>';
+    var terms = '<label class="check" id="termsBox"><input type="checkbox" id="terms"> <span>Acepto las <a href="legal.html#condiciones" target="_blank">condiciones</a> y la <a href="legal.html#privacidad" target="_blank">privacidad</a>, y quiero la licencia al instante (al activarse se pierde el derecho de desistimiento).</span></label>';
+    var buttons = open ? '<div id="mb"></div><div style="display:grid;gap:12px">' +
         (shop.stripe !== false ? '<button class="btn full gold" data-pay="stripe">💳 Pagar ' + money(pi.cur, P.currency) + ' con tarjeta o Google Pay</button>' : '') +
         (shop.paypal !== false ? '<button class="btn full paypal" data-pay="paypal">Pagar con <b>PayPal</b></button>' : '') + '</div>' +
-        '<p class="small muted center">Pago seguro: los datos de la tarjeta los gestiona Stripe o PayPal; nunca pasan por nuestra web.</p>'
-        : '<div class="msg info">🎬 La tienda abre en unos días. Si tienes un código de regalo, ya puedes canjearlo aquí abajo.</div>') +
-      '</div>' +
-      '<div class="card"><h3>🎁 ¿Tienes un código?</h3><p class="small muted">Si te han regalado el juego o lo compraste en otra tienda, escribe aquí tu código.</p>' +
-      '<form id="fr"><div class="f"><input id="rc" class="mono" style="font-size:20px;letter-spacing:2px;text-transform:uppercase" placeholder="TVS-XXXX-XXXX-XXXX" required autocapitalize="characters"></div><div id="mr"></div><button class="btn full turq">Activar mi licencia</button></form></div>' + testCard();
+        '<p class="small muted center">🔒 Pago seguro con Stripe o PayPal. Tu licencia se activa al momento.</p>'
+      : '<div class="msg info">🎬 La tienda abre en unos días. Si tienes un código de regalo, ya puedes canjearlo aquí abajo.</div>';
+    var nomkt = acc.profile.marketing_ok ? '' : '<label class="check small"><input type="checkbox" id="nomkt"' + (acc.profile.marketing_no ? ' checked' : '') + '> <span class="muted">No quiero recibir novedades ni ofertas por email.</span></label>';
+    var redeem = '<form id="fr"><div class="f"><input id="rc" class="mono" style="font-size:20px;letter-spacing:2px;text-transform:uppercase" placeholder="TVS-XXXX-XXXX-XXXX" required autocapitalize="characters"></div><div id="mr"></div><button class="btn full turq">Activar mi licencia</button></form>';
+    if (!q) return '<div class="card hl">' + head + '</div>' +
+      '<div class="card"><h3>Datos para la factura</h3><p class="small muted">Los necesitamos para emitir tu factura.</p>' + billingForm() + terms + nomkt + buttons + '</div>' +
+      '<div class="card"><h3>🎁 ¿Tienes un código?</h3><p class="small muted">Si te han regalado el juego o lo compraste en otra tienda, escribe aquí tu código.</p>' + redeem + '</div>' + testCard();
+    // Compra rápida: todo en una tarjeta, con los botones de pago justo debajo del precio. La factura completa y el código de regalo, plegados.
+    return '<div class="card hl">' + head +
+      '<label class="check small"><input type="checkbox" id="fullInv"' + (hasBilling() ? ' checked' : '') + '> <span class="muted">Necesito factura completa con mis datos (empresa, autónomo o fuera de España). Si no, te enviamos una factura simplificada.</span></label>' +
+      '<div id="fullBox"' + (hasBilling() ? '' : ' class="hidden"') + '>' + billingForm() + '</div>' + terms + buttons + nomkt + '</div>' +
+      '<details class="card"><summary style="cursor:pointer;font-weight:900">🎁 ¿Tienes un código de regalo?</summary><div style="margin-top:14px">' + redeem + '</div></details>' + testCard();
   }
 
   // Compra rápida (ajuste de la tienda): sin datos fiscales, con factura simplificada. Solo España y hasta 400 €.
@@ -288,8 +291,7 @@
       $('#vatBox').classList.toggle('hidden', !(j && EU.indexOf($('#b_country').value) >= 0));
     };
     t.onchange = lab; $('#b_country').onchange = lab; lab();
-    var fi = $('#fullInv'); if (fi) fi.onchange = function () { $('#fullBox').classList.toggle('hidden', !fi.checked); $('#simpTxt').classList.toggle('hidden', fi.checked); };
-    if (fi && fi.checked) $('#simpTxt').classList.add('hidden');
+    var fi = $('#fullInv'); if (fi) fi.onchange = function () { $('#fullBox').classList.toggle('hidden', !fi.checked); if (fi.checked) { var n = $('#b_name'); if (n) n.focus(); } };
     zip.oninput = function () { if ($('#b_country').value === 'ESP' && /^\d{5}$/.test(zip.value)) { var p = PROV[+zip.value.slice(0, 2)]; if (p) $('#b_prov').value = p; } };
   }
 
@@ -372,7 +374,7 @@
   async function pay(provider, btn) {
     var full = fullInvoice(), b = full ? readBilling() : null, m = $('#mb');
     if (full && checkBilling(b).length) return msg(m, 'Revisa los datos de facturación marcados en rojo.');
-    if (!$('#terms').checked) return msg(m, 'Para continuar, acepta las condiciones de venta.');
+    if (!$('#terms').checked) { var tb = $('#termsBox'); tb.classList.add('need'); tb.scrollIntoView({ behavior: 'smooth', block: 'center' }); setTimeout(function () { tb.classList.remove('need'); }, 1600); return msg(m, 'Marca la casilla de las condiciones para pagar.'); }
     if (b) b.terms = true;
     // Comprador: recibirá novedades salvo que marque «No quiero» (null = sin oponerse, sin pedirlo expresamente).
     var nm = $('#nomkt'); if (nm && nm.checked !== !!acc.profile.marketing_no) { try { await rpc('set_marketing', { p_ok: nm.checked ? false : null }); acc.profile.marketing_no = nm.checked; } catch (x) {} }
