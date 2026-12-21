@@ -184,7 +184,7 @@
   }
 
   function ownerView() {
-    var L = acc.license, src = { stripe: 'compra con tarjeta', paypal: 'compra con PayPal', code: 'código de regalo', admin: 'licencia concedida' }[L.source] || '';
+    var L = acc.license, src = { stripe: 'compra con tarjeta', paypal: 'compra con PayPal', code: 'código de activación', admin: 'licencia concedida' }[L.source] || '';
     var screens = acc.screens || [], orders = acc.orders || [];
     var host = location.host.replace(/^www\./, '');
     return '<div class="card ok center"><div class="big-ico">🎉</div><h2>Tu licencia de por vida está activa</h2><p class="muted small">Desde el ' + esc(date(L.created_at)) + (src ? ' · ' + src : '') + '</p></div>' +
@@ -236,22 +236,22 @@
         (shop.stripe !== false ? '<button class="btn full gold" data-pay="stripe">💳 Pagar ' + money(pi.cur, P.currency) + ' con tarjeta o Google Pay</button>' : '') +
         (shop.paypal !== false ? '<button class="btn full paypal" data-pay="paypal">Pagar con <b>PayPal</b></button>' : '') + '</div>' +
         '<p class="small muted center">🔒 Pago seguro con Stripe o PayPal. Tu licencia se activa al momento.</p>'
-      : '<div class="msg info">🎬 La tienda abre en unos días. Si tienes un código de regalo, ya puedes canjearlo aquí abajo.</div>';
+      : '<div class="msg info">🎬 La tienda abre en unos días. Si tienes un código de activación de licencia, ya puedes usarlo.</div>';
     var nomkt = acc.profile.marketing_ok ? '' : '<label class="check small"><input type="checkbox" id="nomkt"' + (acc.profile.marketing_no ? ' checked' : '') + '> <span class="muted">No quiero recibir novedades ni ofertas por email.</span></label>';
     var redeem = '<form id="fr"><div class="f"><input id="rc" class="mono" style="font-size:20px;letter-spacing:2px;text-transform:uppercase" placeholder="TVS-XXXX-XXXX-XXXX" required autocapitalize="characters"></div><div id="mr"></div><button class="btn full turq">Activar mi licencia</button></form>';
     if (!q) return '<div class="card hl">' + head + '</div>' +
       '<div class="card"><h3>Datos para la factura</h3><p class="small muted">Los necesitamos para emitir tu factura.</p>' + billingForm() + terms + nomkt + buttons + '</div>' +
-      '<div class="card"><h3>🎁 ¿Tienes un código?</h3><p class="small muted">Si te han regalado el juego o lo compraste en otra tienda, escribe aquí tu código.</p>' + redeem + '</div>' + testCard();
+      '<div class="card"><h3>🔑 ¿Tienes un código de activación de licencia?</h3><p class="small muted">Escríbelo aquí y tu licencia se activa al momento.</p>' + redeem + '</div>' + testCard();
     if (g) return '<div class="card hl">' + head +
       '<div class="f" style="margin-top:14px"><label for="gem">Tu email (ahí te llega la licencia)</label><input id="gem" type="email" autocomplete="email" inputmode="email" required placeholder="tu@email.com"></div>' +
       terms + buttons + nomkt +
       '<p class="small muted">Te enviamos una factura simplificada. ¿Necesitas factura completa con tus datos? <button class="link" data-login>Entra con tu email</button> antes de pagar.</p></div>' +
-      '<div class="card center"><p class="small" style="margin:0">¿Ya tienes cuenta o un código de regalo? <button class="link" data-login>Entra con tu email</button></p></div>';
+      '<div class="card center"><h3 style="margin-top:0">🔑 ¿Ya tienes cuenta o un código de activación de licencia?</h3><p class="small muted">Entra con tu email para jugar o para activar tu código.</p><button class="btn full turq" data-login>Entrar con mi email</button></div>';
     // Compra rápida: todo en una tarjeta, con los botones de pago justo debajo del precio. La factura completa y el código de regalo, plegados.
     return '<div class="card hl">' + head +
       '<label class="check small"><input type="checkbox" id="fullInv"' + (hasBilling() ? ' checked' : '') + '> <span class="muted">Necesito factura completa con mis datos (empresa, autónomo o fuera de España). Si no, te enviamos una factura simplificada.</span></label>' +
       '<div id="fullBox"' + (hasBilling() ? '' : ' class="hidden"') + '>' + billingForm() + '</div>' + terms + buttons + nomkt + '</div>' +
-      '<details class="card"><summary style="cursor:pointer;font-weight:900">🎁 ¿Tienes un código de regalo?</summary><div style="margin-top:14px">' + redeem + '</div></details>' + testCard();
+      '<details class="card"><summary style="cursor:pointer;font-weight:900">🔑 ¿Tienes un código de activación de licencia?</summary><div style="margin-top:14px">' + redeem + '</div></details>' + testCard();
   }
 
   // Compra rápida (ajuste de la tienda): sin datos fiscales, con factura simplificada. Solo España y hasta 400 €.
