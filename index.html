@@ -23,7 +23,7 @@
     var q = new URLSearchParams(location.search);
     // Sin parámetros de juego, la portada es la web comercial (inicio.html). La tele entra con ?tv=1
     // y los móviles con ?s=CODIGO (el QR de la sala), así que el juego no cambia.
-    if (!['s', 'tv', 'grabar', 'reto', 'ensayo', 'local'].some(function (k) { return q.has(k); })) { location.replace('inicio.html' + location.hash); return; }
+    if (!['s', 'tv', 'grabar', 'reto', 'ensayo', 'local'].some(function (k) { return q.has(k); })) { location.replace('inicio.html' + location.search + location.hash); return; }
     var small = Math.min(screen.width, screen.height) < 700 && ('ontouchstart' in window);
     var mode = q.has('s') || q.has('grabar') ? 'phone' : (q.has('tv') || !small ? 'tv' : 'phone');
     document.documentElement.className = mode;
