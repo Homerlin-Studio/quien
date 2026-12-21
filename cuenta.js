@@ -169,7 +169,14 @@
             return i.status === 'emitida' ? '<button class="btn ghost sm" data-pdf="' + i.id + '">' + (i.kind === 'rectificativa' ? 'Rectificativa ' : 'Factura ') + esc(i.number || '') + ' ⬇</button>' : '<span class="small muted">' + (i.kind === 'rectificativa' ? 'rectificativa' : 'factura') + ' en preparación</span>';
           }).join(' ') : '<span class="small muted">factura en preparación</span>') + '</span></li>';
       }).join('') + '</ul></div>' : '') +
-      newsCard() + billingCard(true);
+      newsCard() + billingCard(true) + testCard();
+  }
+  // Compra de prueba (solo administradores): cobra el precio de prueba con factura simplificada real y no toca la licencia.
+  function testCard() {
+    if (!acc.profile.is_admin) return '';
+    var shop = acc.shop || {}, P = priceInfo().P, tp = Number(shop.testPrice) || 1;
+    return '<div class="card"><h3>🧪 Compra de prueba (solo administradores)</h3><p class="small muted">Nadie más ve esto. Cobra ' + money(tp, P.currency) + ' y emite una factura simplificada real en Facturantia, aunque la compra rápida esté apagada para los clientes. Tu licencia no cambia. Después puedes reembolsarla en Stripe o PayPal y hacer la rectificativa desde el panel.</p>' +
+      '<div id="mt"></div><div class="row">' + (shop.stripe !== false ? '<button class="btn sm" data-test="stripe">Probar con tarjeta</button>' : '') + (shop.paypal !== false ? '<button class="btn ghost sm" data-test="paypal">Probar con PayPal</button>' : '') + '</div></div>';
   }
   // Los compradores reciben novedades salvo que se hayan opuesto; el resto, solo si lo han pedido.
   function newsOn() { var p = acc.profile, L = acc.license; return !!(p.marketing_ok || (L && L.active && (L.source === 'stripe' || L.source === 'paypal') && !p.marketing_no)); }
@@ -318,6 +325,13 @@
       busy(sbtn, true); await rpc('save_billing', { p: b }); busy(sbtn, false); msg($('#mb'), 'Datos guardados.', 'okm');
     };
     main.querySelectorAll('[data-pay]').forEach(function (b) { b.onclick = function () { pay(b.dataset.pay, b); }; });
+    main.querySelectorAll('[data-test]').forEach(function (b) {
+      b.onclick = async function () { // sin píxel de Meta: no es una venta
+        busy(b, true);
+        try { var r = await fn('checkout', { provider: b.dataset.test, test: true, simplified: true, terms: true }); location.href = r.url; }
+        catch (e) { busy(b, false); msg($('#mt'), errText(e)); }
+      };
+    });
     var fr = $('#fr'); if (fr) fr.onsubmit = async function (e) {
       e.preventDefault(); var b = fr.querySelector('button'); busy(b, true); msg($('#mr'), '');
       try {
@@ -382,7 +396,7 @@
   }
   // Compra confirmada: una sola vez por pedido, aunque se recargue la página (eventID = nº de pedido).
   function trackPurchase() {
-    if (!window.TVSPixel || !(acc.license && acc.license.active)) return;
+    if (!window.TVSPixel || !(acc.license && acc.license.active) || acc.profile.is_admin) return; // las pruebas de administración no cuentan como venta
     var id = 'compra-' + (orderId || 'sin-pedido'), k = 'tvs-px-' + id;
     try { if (localStorage.getItem(k)) return; localStorage.setItem(k, '1'); } catch (e) {}
     TVSPixel.track('Purchase', pixelData(), id);

@@ -10,12 +10,12 @@ Deno.serve(async (req) => {
   try {
     const user = await caller(req);
     if (!user) return json({ error: 'sin_sesion' }, 401);
-    const body = (await req.json().catch(() => ({}))) as { provider?: 'stripe' | 'paypal'; simplified?: boolean; terms?: boolean };
+    const body = (await req.json().catch(() => ({}))) as { provider?: 'stripe' | 'paypal'; simplified?: boolean; terms?: boolean; test?: boolean };
     const provider = body.provider;
     if (provider !== 'stripe' && provider !== 'paypal') return json({ error: 'proveedor' }, 400);
 
     const db = admin();
-    const shop = await getSetting<{ open?: boolean; stripe?: boolean; paypal?: boolean; productName?: string; quickBuy?: boolean }>(db, 'shop');
+    const shop = await getSetting<{ open?: boolean; stripe?: boolean; paypal?: boolean; productName?: string; quickBuy?: boolean; testPrice?: number }>(db, 'shop');
     if (!shop.open) return json({ error: 'tienda_cerrada' }, 403);
     if (shop[provider] === false) return json({ error: 'metodo_no_disponible' }, 403);
     const keys = provider === 'stripe' ? ['STRIPE_SECRET_KEY'] : ['PAYPAL_CLIENT_ID', 'PAYPAL_SECRET'];
@@ -23,10 +23,14 @@ Deno.serve(async (req) => {
 
     const { data: prof } = await db.from('profiles').select('*').eq('id', user.id).single();
     if (prof.blocked) return json({ error: 'bloqueado' }, 403);
+    // Compra de prueba: solo administradores, aunque ya tengan licencia y aunque la compra rápida esté apagada.
+    // Se cobra el precio de prueba (Ajustes › Tienda, 1 € por defecto), con factura simplificada real y sin tocar la licencia.
+    const test = body.test === true;
+    if (test && !prof.is_admin) return json({ error: 'solo_admin' }, 403);
     const { data: lic } = await db.from('licenses').select('active').eq('user_id', user.id).maybeSingle();
-    if (lic?.active) return json({ error: 'ya_tiene_licencia' }, 409);
+    if (lic?.active && !test) return json({ error: 'ya_tiene_licencia' }, 409);
     // Compra rápida: sin datos fiscales; se emitirá una factura simplificada (solo España, hasta 400 €).
-    const simplified = body.simplified === true && shop.quickBuy === true;
+    const simplified = body.simplified === true && (shop.quickBuy === true || test);
     if (body.simplified === true && !simplified) return json({ error: 'compra_rapida_no_disponible' }, 403);
     if (simplified) {
       // En la compra rápida no se guarda el perfil fiscal (para no borrar uno anterior): la aceptación llega aquí.
@@ -39,16 +43,18 @@ Deno.serve(async (req) => {
     }
 
     const price = await currentPrice(db);
+    if (test) price.cents = Math.max(50, Math.round((Number(shop.testPrice) || 1) * 100)); // Stripe no cobra menos de 0,50 €
     if (simplified && price.cents > 40000) return json({ error: 'compra_rapida_no_disponible' }, 403);
     const billing = simplified
       ? { simplified: true, bill_country: 'ESP' }
       : Object.fromEntries(SNAPSHOT_FIELDS.map((k) => [k, prof[k]]));
+    if (test) (billing as Record<string, unknown>).test = true;
     const { data: order, error } = await db.from('orders').insert({
       user_id: user.id, email: prof.email, provider, amount_cents: price.cents, currency: price.currency, billing,
     }).select().single();
     if (error) throw error;
 
-    const product = shop.productName || '¿Quién lo sabe? · Licencia de por vida';
+    const product = (shop.productName || '¿Quién lo sabe? · Licencia de por vida') + (test ? ' (prueba)' : '');
     const back = SITE() + '/cuenta.html';
 
     if (provider === 'stripe') {

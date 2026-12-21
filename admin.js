@@ -398,6 +398,7 @@
       '<label class="check"><input type="checkbox" id="ss"' + (S.stripe !== false ? ' checked' : '') + '> Pago con tarjeta / Google Pay (Stripe)</label>' +
       '<label class="check"><input type="checkbox" id="sp"' + (S.paypal !== false ? ' checked' : '') + '> Pago con PayPal</label>' +
       '<label class="check"><input type="checkbox" id="sq"' + (S.quickBuy ? ' checked' : '') + '> Compra rápida: por defecto solo se pide el email y se emite una factura simplificada (solo España, hasta 400 €). Quien quiera factura completa marca la casilla y rellena sus datos.</label>' +
+      '<div class="f"><label>Precio de la compra de prueba (€). Solo la ven los administradores en «Mi cuenta»: emite una factura simplificada real y no cambia su licencia.</label><input id="stp" type="number" step="0.01" min="0.5" value="' + (S.testPrice || 1) + '"></div>' +
       '<div class="f"><label>Nombre del producto (aparece en el pago y en la factura)</label><input id="sn" value="' + esc(S.productName || '') + '"></div><div id="msh"></div><button class="btn">Guardar tienda</button></form></div>' +
       '<div class="card"><h3>📄 Facturación (Facturantia)</h3><form id="fin">' +
       '<label class="check"><input type="checkbox" id="ie"' + (I.enabled ? ' checked' : '') + '> Emisión activada</label>' +
@@ -417,7 +418,7 @@
       '<div class="f"><label>Pantallas al mes a partir de las que marcar una cuenta</label><input id="am" type="number" min="1" value="' + (A.maxDevices30d || 4) + '"></div></div><div id="mal"></div>' +
       '<div class="row"><button class="btn">Guardar avisos</button><button type="button" class="btn ghost sm" id="testMail">Enviarme un correo de prueba</button></div></form></div>';
     $('#fpr').onsubmit = save('price', function () { return { regular: +$('#pr').value, offer: +$('#po').value, offerActive: $('#pa').checked, offerLabel: $('#pl').value.trim(), currency: 'EUR', vatIncluded: true, vatRate: +$('#pv').value }; }, '#mpr');
-    $('#fsh').onsubmit = save('shop', function () { return { open: $('#so').checked, stripe: $('#ss').checked, paypal: $('#sp').checked, quickBuy: $('#sq').checked, productName: $('#sn').value.trim() || '¿Quién lo sabe? · Licencia de por vida' }; }, '#msh');
+    $('#fsh').onsubmit = save('shop', function () { return { open: $('#so').checked, stripe: $('#ss').checked, paypal: $('#sp').checked, quickBuy: $('#sq').checked, testPrice: +$('#stp').value || 1, productName: $('#sn').value.trim() || '¿Quién lo sabe? · Licencia de por vida' }; }, '#msh');
     $('#fin').onsubmit = save('invoicing', function () { return { enabled: $('#ie').checked, admin_only: $('#ia').checked, prefix: $('#ip').value.trim().toUpperCase(), auid: $('#iu').value.trim(), serie: $('#isr').value.trim(), serie_rect: $('#isrr').value.trim(), roi: $('#iroi').checked, oss: $('#ioss').checked }; }, '#min');
     $('#foss').onsubmit = save('oss_rates', function () { var o = {}; $$('[data-oss]').forEach(function (i) { o[i.dataset.oss] = +i.value; }); return o; }, '#moss');
     $('#ftx').onsubmit = save('tax_texts', function () { var o = {}; $$('[data-tx]').forEach(function (i) { o[i.dataset.tx] = i.value.trim(); }); return o; }, '#mtx');

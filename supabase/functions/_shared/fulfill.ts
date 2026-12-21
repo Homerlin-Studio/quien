@@ -21,7 +21,9 @@ export async function fulfill(db: SupabaseClient, orderId: string, providerRef: 
     firstTime = !!won?.length;
     order.status = 'paid';
   }
-  if (order.user_id) {
+  // Compra de prueba de un administrador: no toca su licencia (así un reembolso de la prueba no se la quita).
+  const test = (order.billing as Record<string, unknown> | null)?.test === true;
+  if (order.user_id && !test) {
     await db.from('licenses').upsert(
       { user_id: order.user_id, source: order.provider, order_id: order.id, active: true, revoked_at: null, revoked_reason: null },
       { onConflict: 'user_id' });
@@ -32,7 +34,7 @@ export async function fulfill(db: SupabaseClient, orderId: string, providerRef: 
   // Correos: se marcan al enviarse, así que si fallan los reintenta la revisión periódica (y nunca se duplican).
   await purchaseMails(db, orderId);
   // Pasa al comprador de la lista de registrados a la de compradores (si falla, lo hace la revisión horaria).
-  if (order.user_id) await syncNewsletter(db, { user: order.user_id }).catch((e) => console.error('newsletter', e));
+  if (order.user_id && !test) await syncNewsletter(db, { user: order.user_id }).catch((e) => console.error('newsletter', e));
   return order;
 }
 
