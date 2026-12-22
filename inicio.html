@@ -193,6 +193,7 @@ section{position:relative;padding:96px 0}
 footer{padding:40px 0 60px;border-top:1px solid var(--line);color:var(--muted);font-weight:700;font-size:15px}
 footer .wrap{display:flex;flex-wrap:wrap;gap:12px 28px;justify-content:space-between}
 footer a{text-decoration:none}footer a:hover{color:var(--ink)}
+footer .credit{margin:24px 0 0;text-align:center;font-size:12px;font-weight:400}footer .credit a:hover{color:inherit;text-decoration:underline}
 
 /* ---- Aviso de tienda (hasta que haya pagos) ---- */
 .modal{position:fixed;inset:0;z-index:100;display:none;place-items:center;padding:20px;background:rgba(3,5,16,.75);backdrop-filter:blur(6px)}
@@ -366,7 +367,8 @@ footer a{text-decoration:none}footer a:hover{color:var(--ink)}
 </section>
 </main>
 
-<footer><div class="wrap"><span>© <span id="year">2026</span> Homerlin Studio · tvshow.es</span><span><a href="./?tv=1">Entrar al plató</a> · <a href="cuenta.html">Mi cuenta</a> · <a href="./?s=">Unirme con un código</a> · <a href="legal.html">Legal y privacidad</a> · <a href="legal.html#cookies" data-cookies>Cookies</a> · <a id="mail" href="mailto:info@homerlin.com">Contacto</a></span></div></footer>
+<footer><div class="wrap"><span>© <span id="year">2026</span> Homerlin Studio · tvshow.es</span><span><a href="./?tv=1">Entrar al plató</a> · <a href="cuenta.html">Mi cuenta</a> · <a href="./?s=">Unirme con un código</a> · <a href="legal.html">Legal y privacidad</a> · <a href="legal.html#cookies" data-cookies>Cookies</a> · <a id="mail" href="mailto:info@homerlin.com">Contacto</a></span></div>
+<p class="credit">Desarrollado por <a href="https://homerlin.com" target="_blank" rel="noopener">Homerlin</a></p></footer>
 
 <div class="modal" id="soon" role="dialog" aria-modal="true" aria-labelledby="soonT">
   <div class="modal-box"><div class="ico">🎬</div><h3 id="soonT">¡Ya casi está!</h3><p>La tienda abre en unos días. Guarda esta página: la oferta de lanzamiento de <b data-price="current">19,95 €</b> estará disponible desde el primer día.</p><button class="btn btn-buy" data-close>¡Entendido!</button></div>
