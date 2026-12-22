@@ -41,11 +41,12 @@
     if (document.getElementById('tvs-ck-css')) return;
     var s = document.createElement('style'); s.id = 'tvs-ck-css';
     s.textContent =
-      '.tvs-ck{position:fixed;left:12px;right:12px;bottom:12px;z-index:99999;max-width:640px;margin:0 auto;background:#0f1640;color:#f7f5ff;' +
-      'border:2px solid rgba(255,210,63,.5);border-radius:18px;padding:16px 18px;box-shadow:0 12px 40px rgba(0,0,0,.55);font:600 15px/1.45 Nunito,system-ui,sans-serif}' +
-      '.tvs-ck b{color:#ffd23f}.tvs-ck a{color:#22e0d0}.tvs-ck p{margin:0 0 12px}' +
-      '.tvs-ck .r{display:flex;gap:10px;flex-wrap:wrap}.tvs-ck button{flex:1 1 140px;border:0;border-radius:999px;padding:11px 18px;font:900 16px Nunito,system-ui,sans-serif;cursor:pointer}' +
-      '.tvs-ck .ok{background:#ffd23f;color:#3a1c00}.tvs-ck .no{background:#2a3370;color:#fff}';
+      '.tvs-ck{position:fixed;left:8px;right:8px;bottom:8px;z-index:99999;max-width:640px;margin:0 auto;background:rgba(15,22,64,.97);color:#f7f5ff;' +
+      'border:1px solid rgba(255,210,63,.45);border-radius:14px;padding:9px 10px 9px 14px;box-shadow:0 8px 28px rgba(0,0,0,.5);font:600 13px/1.35 Nunito,system-ui,sans-serif;' +
+      'display:flex;align-items:center;gap:10px}' +
+      '.tvs-ck a{color:#22e0d0}.tvs-ck p{margin:0;flex:1 1 auto}' +
+      '.tvs-ck .r{display:flex;gap:6px;flex:0 0 auto}.tvs-ck button{border:0;border-radius:999px;padding:8px 12px;font:900 13px Nunito,system-ui,sans-serif;cursor:pointer}' +
+      '.tvs-ck .ok{background:#ffd23f;color:#3a1c00}.tvs-ck .no{background:transparent;color:#c9cdf0;padding:8px 6px}';
     document.head.appendChild(s);
   }
 
@@ -56,8 +57,7 @@
     css();
     box = document.createElement('div');
     box.className = 'tvs-ck'; box.setAttribute('role', 'dialog'); box.setAttribute('aria-label', 'Aviso de cookies');
-    box.innerHTML = '<p>🍪 Usamos <b>cookies de publicidad de Meta</b> (Facebook e Instagram) para saber qué anuncios funcionan y mostrar el juego a quien le pueda gustar. Solo se activan si las aceptas. ' +
-      '<a href="legal.html#cookies">Más información</a></p>' +
+    box.innerHTML = '<p>🍪 Cookies de Meta para medir los anuncios. <a href="legal.html#cookies">Info</a></p>' +
       '<div class="r"><button type="button" class="no">Rechazar</button><button type="button" class="ok">Aceptar</button></div>';
     box.querySelector('.ok').onclick = function () { save('si'); hide(); load(); };
     box.querySelector('.no').onclick = function () {
