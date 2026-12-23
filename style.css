@@ -13,7 +13,7 @@ html.tv .phone-only,html.phone .tv-only{display:none}
 @media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
 
 /* =================== TELE (lienzo fijo 1920x1080) =================== */
-html.tv body{overflow:hidden;background:#000}
+html.tv body{position:fixed;top:0;left:0;width:100%;height:100%;overflow:hidden;background:#000}
 #stage{position:absolute;left:50%;top:50%;width:1920px;height:1080px;transform-origin:50% 50%;overflow:hidden;
   background:linear-gradient(180deg,#060a1c 0%,#0b1236 55%,#140b33 100%)}
 .bg,.bg>*{position:absolute;pointer-events:none}
