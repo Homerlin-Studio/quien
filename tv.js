@@ -156,7 +156,7 @@
   (function () {
     const t = window.QLSGate && QLSGate.token ? QLSGate.token() : null;
     if (!t || !window.TVS || !TVS.on) { DIAG.off = true; return; }
-    diag('tele', 'inicio', { ua: navigator.userAgent, url: location.href.replace(/[?#].*$/, ''), secure: window.isSecureContext, size: innerWidth + 'x' + innerHeight });
+    diag('tele', 'inicio', { ua: navigator.userAgent, url: location.href.replace(/[?#].*$/, ''), secure: window.isSecureContext, size: innerWidth + 'x' + innerHeight, body: document.body.clientWidth + 'x' + document.body.clientHeight, dpr: window.devicePixelRatio });
     TVS.rpc('tv_diag_enabled', { p_token: t }).then((ok) => { if (ok === true) { DIAG.on = true; diagFlush(); } else { DIAG.off = true; DIAG.buf = []; } }).catch(() => {});
     setInterval(diagFlush, 10000);
     addEventListener('pagehide', diagFlush);
@@ -2251,8 +2251,15 @@
   });
 
   // ---------- Escala 1920x1080 ----------
-  function fit() { const s = Math.min(innerWidth / 1920, innerHeight / 1080); frame.style.transform = 'translate(-50%,-50%) scale(' + s + ')'; }
-  addEventListener('resize', fit); fit();
+  // Se mide el body (fijo a la pantalla en style.css), no innerWidth: en Android y Google TV innerWidth crece
+  // con el lienzo de 1920 y el plató salía ampliado y cortado.
+  function fit() {
+    const W = document.body.clientWidth || innerWidth, H = document.body.clientHeight || innerHeight;
+    frame.style.transform = 'translate(-50%,-50%) scale(' + Math.min(W / 1920, H / 1080) + ')';
+  }
+  addEventListener('resize', fit); document.addEventListener('fullscreenchange', fit);
+  if (window.ResizeObserver) new ResizeObserver(fit).observe(document.body);
+  fit();
 
   QLS.wakeLock();
   if (G.ensayo) G.phase = 'ensayo'; else openRoom();
