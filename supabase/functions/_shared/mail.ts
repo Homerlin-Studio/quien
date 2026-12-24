@@ -8,7 +8,8 @@ import { env, esc, secret, SITE } from './util.ts';
 const FROM = () => env('MAIL_FROM', '¿Quién lo sabe? <info@tvshow.es>');
 const REPLY_TO = () => env('MAIL_REPLY_TO', 'info@homerlin.com');
 
-async function viaSmtp(db: SupabaseClient, to: string, subject: string, html: string): Promise<boolean | null> {
+type Headers = Record<string, string>;
+async function viaSmtp(db: SupabaseClient, to: string, subject: string, html: string, headers?: Headers): Promise<boolean | null> {
   const host = await secret('SMTP_HOST', db);
   if (!host) return null;
   const user = await secret('SMTP_USER', db), pass = await secret('SMTP_PASS', db);
@@ -16,7 +17,7 @@ async function viaSmtp(db: SupabaseClient, to: string, subject: string, html: st
   try {
     const t = nodemailer.createTransport({ host, port, secure: port === 465, auth: { user, pass }, connectionTimeout: 10000, greetingTimeout: 10000, socketTimeout: 15000 });
     // El remitente debe ser el propio buzón (si no, el servidor lo rechaza o va a spam).
-    await t.sendMail({ from: env('SMTP_FROM', '') || `¿Quién lo sabe? <${user}>`, to, subject, html, replyTo: REPLY_TO() });
+    await t.sendMail({ from: env('SMTP_FROM', '') || `¿Quién lo sabe? <${user}>`, to, subject, html, replyTo: REPLY_TO(), headers });
     return true;
   } catch (e) {
     console.error('smtp', e instanceof Error ? e.message : e);
@@ -24,24 +25,24 @@ async function viaSmtp(db: SupabaseClient, to: string, subject: string, html: st
   }
 }
 
-async function viaResend(db: SupabaseClient, to: string, subject: string, html: string): Promise<boolean | null> {
+async function viaResend(db: SupabaseClient, to: string, subject: string, html: string, headers?: Headers): Promise<boolean | null> {
   const key = await secret('RESEND_API_KEY', db);
   if (!key) return null;
   const r = await fetch(env('RESEND_API_URL', 'https://api.resend.com/emails'), {
     method: 'POST',
     headers: { Authorization: 'Bearer ' + key, 'Content-Type': 'application/json' },
-    body: JSON.stringify({ from: FROM(), to: [to], subject, html, reply_to: REPLY_TO() }),
+    body: JSON.stringify({ from: FROM(), to: [to], subject, html, reply_to: REPLY_TO(), headers }),
   });
   if (!r.ok) console.error('resend', r.status, await r.text());
   return r.ok;
 }
 
-export async function sendMail(db: SupabaseClient, kind: string, to: string, subject: string, html: string) {
+export async function sendMail(db: SupabaseClient, kind: string, to: string, subject: string, html: string, headers?: Headers) {
   let ok = false, via = 'ninguno';
-  const smtp = await viaSmtp(db, to, subject, html);
+  const smtp = await viaSmtp(db, to, subject, html, headers);
   if (smtp) { ok = true; via = 'smtp'; }
   else {
-    const resend = await viaResend(db, to, subject, html);
+    const resend = await viaResend(db, to, subject, html, headers);
     if (resend) { ok = true; via = 'resend'; }
     else if (smtp === null && resend === null) console.warn('Sin SMTP ni RESEND_API_KEY: no se envía', subject);
   }

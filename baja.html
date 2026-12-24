@@ -1,0 +1,44 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<title>Dejar de recibir correos · ¿Quién lo sabe? | tvshow.es</title>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#070b1e">
+<meta name="robots" content="noindex">
+<meta name="referrer" content="no-referrer">
+<link rel="icon" href="icons/icon-192.png" type="image/png">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Lilita+One&family=Nunito:wght@600;700;800;900&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="cuenta.css?v=32">
+</head>
+<body>
+<header class="top"><a class="brand" href="inicio.html">¿Quién lo sabe?</a></header>
+<main class="wrap"><div class="card center" id="box">
+  <h2>¿No quieres más correos?</h2>
+  <p class="muted">Dejaremos de enviarte recordatorios, novedades y ofertas de tvshow.es. Solo te llegarán los correos necesarios, como tu código de acceso o la confirmación de una compra.</p>
+  <div id="m"></div>
+  <button class="btn full" id="go">No quiero más correos</button>
+</div></main>
+<p class="foot"><a href="legal.html#privacidad">Privacidad</a> · <a href="mailto:info@homerlin.com">Ayuda</a></p>
+<script src="config.js?v=31"></script>
+<script>
+// Enlace de baja del recordatorio de compra. Pide un clic para que los antivirus que abren los enlaces no den de baja a nadie.
+(function () {
+  var C = window.TVSHOW_CONFIG || {}, id = new URLSearchParams(location.search).get('p') || '';
+  var b = document.getElementById('go'), m = document.getElementById('m');
+  function fail() { m.innerHTML = '<div class="msg err">No hemos podido hacerlo. Escríbenos a <a href="mailto:info@homerlin.com">info@homerlin.com</a> y te damos de baja.</div>'; b.disabled = false; }
+  b.onclick = async function () {
+    if (!/^[0-9a-f-]{36}$/i.test(id)) return fail();
+    b.disabled = true; m.innerHTML = '';
+    try {
+      var r = await fetch(C.supabaseUrl.replace(/\/$/, '') + '/rest/v1/rpc/recover_optout', { method: 'POST', headers: { 'Content-Type': 'application/json', apikey: C.supabaseKey }, body: JSON.stringify({ p_order: id }) });
+      if (!r.ok) throw new Error(r.status);
+      document.getElementById('box').innerHTML = '<div class="big-ico">✅</div><h2>Hecho</h2><p class="muted">No te enviaremos más recordatorios ni novedades.</p>';
+    } catch (e) { fail(); }
+  };
+})();
+</script>
+</body>
+</html>

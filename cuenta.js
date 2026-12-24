@@ -238,19 +238,23 @@
         '<p class="small muted center">🔒 Pago seguro con Stripe o PayPal. Tu licencia se activa al momento.</p>'
       : '<div class="msg info">🎬 La tienda abre en unos días. Si tienes un código de activación de licencia, ya puedes usarlo.</div>';
     var nomkt = acc.profile.marketing_ok ? '' : '<label class="check small"><input type="checkbox" id="nomkt"' + (acc.profile.marketing_no ? ' checked' : '') + '> <span class="muted">No quiero recibir novedades ni ofertas por email.</span></label>';
+    // Recordatorio de compra sin terminar (Ajustes › Compras sin terminar): casilla para pedirlo, o aviso si va a todos.
+    var rec = shop.recover || {};
+    var remind = !open || !rec.enabled ? '' : rec.audience === 'todos' ? '<p class="small muted">Si no terminas la compra, te enviaremos un único recordatorio por email.</p>'
+      : '<label class="check small"><input type="checkbox" id="remind"> <span class="muted">Si no termino la compra, enviadme un recordatorio por email (solo uno).</span></label>';
     var redeem = '<form id="fr"><div class="f"><input id="rc" class="mono" style="font-size:20px;letter-spacing:2px;text-transform:uppercase" placeholder="TVS-XXXX-XXXX-XXXX" required autocapitalize="characters"></div><div id="mr"></div><button class="btn full turq">Activar mi licencia</button></form>';
     if (!q) return '<div class="card hl">' + head + '</div>' +
-      '<div class="card"><h3>Datos para la factura</h3><p class="small muted">Los necesitamos para emitir tu factura.</p>' + billingForm() + terms + nomkt + buttons + '</div>' +
+      '<div class="card"><h3>Datos para la factura</h3><p class="small muted">Los necesitamos para emitir tu factura.</p>' + billingForm() + terms + remind + nomkt + buttons + '</div>' +
       '<div class="card"><h3>🔑 ¿Tienes un código de activación de licencia?</h3><p class="small muted">Escríbelo aquí y tu licencia se activa al momento.</p>' + redeem + '</div>' + testCard();
     if (g) return '<div class="card hl">' + head +
       '<div class="f" style="margin-top:14px"><label for="gem">Tu email (ahí te llega la licencia)</label><input id="gem" type="email" autocomplete="email" inputmode="email" required placeholder="tu@email.com"></div>' +
-      terms + buttons + nomkt +
+      terms + remind + buttons + nomkt +
       '<p class="small muted">Te enviamos una factura simplificada. ¿Necesitas factura completa con tus datos? <button class="link" data-login>Entra con tu email</button> antes de pagar.</p></div>' +
       '<div class="card center"><h3 style="margin-top:0">🔑 ¿Ya tienes cuenta o un código de activación de licencia?</h3><p class="small muted">Entra con tu email para jugar o para activar tu código.</p><button class="btn full turq" data-login>Entrar con mi email</button></div>';
     // Compra rápida: todo en una tarjeta, con los botones de pago justo debajo del precio. La factura completa y el código de regalo, plegados.
     return '<div class="card hl">' + head +
       '<label class="check small"><input type="checkbox" id="fullInv"' + (hasBilling() ? ' checked' : '') + '> <span class="muted">Necesito factura completa con mis datos (empresa, autónomo o fuera de España). Si no, te enviamos una factura simplificada.</span></label>' +
-      '<div id="fullBox"' + (hasBilling() ? '' : ' class="hidden"') + '>' + billingForm() + '</div>' + terms + buttons + nomkt + '</div>' +
+      '<div id="fullBox"' + (hasBilling() ? '' : ' class="hidden"') + '>' + billingForm() + '</div>' + terms + remind + buttons + nomkt + '</div>' +
       '<details class="card"><summary style="cursor:pointer;font-weight:900">🔑 ¿Tienes un código de activación de licencia?</summary><div style="margin-top:14px">' + redeem + '</div></details>' + testCard();
   }
 
@@ -410,6 +414,7 @@
     } catch (e) { busy(btn, false); msg($('#mp'), errText(e)); }
   }
 
+  function wantsReminder() { var c = $('#remind'); return !!(c && c.checked); }
   async function pay(provider, btn) {
     var full = fullInvoice(), b = full ? readBilling() : null, m = $('#mb');
     if (full && checkBilling(b).length) return msg(m, 'Revisa los datos de facturación marcados en rojo.');
@@ -421,7 +426,7 @@
       busy(btn, true); msg(m, '');
       try {
         var nm0 = $('#nomkt');
-        var rg = await fn('checkout', { provider: provider, email: ge, simplified: true, terms: true, nomkt: !!(nm0 && nm0.checked) });
+        var rg = await fn('checkout', { provider: provider, email: ge, simplified: true, terms: true, nomkt: !!(nm0 && nm0.checked), remind: wantsReminder() });
         try { sessionStorage.setItem('tvs-guest', ge); } catch (x) {}
         if (window.TVSPixel) { TVSPixel.track('InitiateCheckout', Object.assign(pixelData(), { payment_method: provider })); if (TVSPixel.active()) await new Promise(function (ok) { setTimeout(ok, 400); }); }
         location.href = rg.url;
@@ -438,7 +443,7 @@
     try {
       // Factura completa: se guardan los datos fiscales. Compra rápida: no se toca el perfil (factura simplificada).
       if (full) await rpc('save_billing', { p: b });
-      var r = await fn('checkout', full ? { provider: provider } : { provider: provider, simplified: true, terms: true });
+      var r = await fn('checkout', full ? { provider: provider, remind: wantsReminder() } : { provider: provider, simplified: true, terms: true, remind: wantsReminder() });
       if (window.TVSPixel) {
         TVSPixel.track('InitiateCheckout', Object.assign(pixelData(), { payment_method: provider }));
         if (TVSPixel.active()) await new Promise(function (ok) { setTimeout(ok, 400); }); // que salga antes de ir a la pasarela

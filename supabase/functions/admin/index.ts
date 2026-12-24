@@ -3,6 +3,7 @@ import { admin, caller, json, preflight } from '../_shared/util.ts';
 import { emit, issueInvoice, type InvoicingCfg } from '../_shared/invoicing.ts';
 import { getSetting } from '../_shared/util.ts';
 import { layout, sendMail } from '../_shared/mail.ts';
+import { recoverMail } from '../_shared/recover.ts';
 import { removeFromNewsletter } from '../_shared/acumba.ts';
 
 Deno.serve(async (req) => {
@@ -53,6 +54,11 @@ Deno.serve(async (req) => {
       }
       case 'test_email': {
         const ok = await sendMail(db, 'prueba', me.email, 'Prueba de correo de tvshow.es', layout('Prueba de correo', '<p>Si lees esto, el envío de correos funciona.</p>'));
+        return json({ ok });
+      }
+      case 'test_recover': {
+        // El mismo correo que recibiría un cliente, pero al email de quien lo pide y con un pedido inexistente en el enlace de baja.
+        const ok = await recoverMail(db, me.email, '00000000-0000-0000-0000-000000000000');
         return json({ ok });
       }
       default:
