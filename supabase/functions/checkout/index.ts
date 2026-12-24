@@ -9,7 +9,7 @@ Deno.serve(async (req) => {
   const pre = preflight(req); if (pre) return pre;
   try {
     const user = await caller(req);
-    const body = (await req.json().catch(() => ({}))) as { provider?: 'stripe' | 'paypal'; simplified?: boolean; terms?: boolean; test?: boolean; email?: string; nomkt?: boolean };
+    const body = (await req.json().catch(() => ({}))) as { provider?: 'stripe' | 'paypal'; simplified?: boolean; terms?: boolean; test?: boolean; email?: string; nomkt?: boolean; remind?: boolean };
     const provider = body.provider;
     if (provider !== 'stripe' && provider !== 'paypal') return json({ error: 'proveedor' }, 400);
 
@@ -71,6 +71,8 @@ Deno.serve(async (req) => {
       : Object.fromEntries(SNAPSHOT_FIELDS.map((k) => [k, prof[k]]));
     if (test) (billing as Record<string, unknown>).test = true;
     if (guest) (billing as Record<string, unknown>).guest = true;
+    // Pidió que le avisemos si no termina la compra (casilla del recordatorio; la usa _recover_candidates).
+    if (body.remind === true) (billing as Record<string, unknown>).remind = true;
     const { data: order, error } = await db.from('orders').insert({
       user_id: uid, email: prof.email, provider, amount_cents: price.cents, currency: price.currency, billing,
     }).select().single();

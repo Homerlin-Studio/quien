@@ -234,7 +234,7 @@
       (r.rows.length ? r.rows.map(function (o) {
         var inv = o.invoice_number ? (o.invoice_url ? '<a target="_blank" rel="noopener" href="' + esc(o.invoice_url) + '">' + esc(o.invoice_number) + '</a>' : esc(o.invoice_number))
           : o.status === 'paid' ? '<span class="pill r" title="' + esc(o.invoice_error || '') + '">sin factura</span> <button class="btn ghost sm" data-inv="' + o.id + '">Reintentar</button>' : '';
-        return '<tr><td class="mono">' + o.number + '</td><td>' + date(o.created_at) + '</td><td><b>' + esc(o.email) + '</b><br><span class="small muted">' + (o.billing.simplified ? 'Factura simplificada' : esc(o.billing.bill_name || '') + ' · ' + esc(o.billing.bill_doc || '')) + '</span></td><td>' + money(o.amount_cents) + '</td><td>' + esc(o.provider) + '</td><td>' + (st[o.status] || o.status) + '</td><td>' + inv + (o.invoice_error && !o.invoice_number ? '<br><span class="small muted">' + esc(o.invoice_error.slice(0, 120)) + '</span>' : '') + '</td></tr>';
+        return '<tr><td class="mono">' + o.number + '</td><td>' + date(o.created_at) + '</td><td><b>' + esc(o.email) + '</b><br><span class="small muted">' + (o.billing.simplified ? 'Factura simplificada' : esc(o.billing.bill_name || '') + ' · ' + esc(o.billing.bill_doc || '')) + '</span></td><td>' + money(o.amount_cents) + '</td><td>' + esc(o.provider) + '</td><td>' + (st[o.status] || o.status) + (o.recover_sent_at ? '<br><span class="small muted">recordatorio ' + date(o.recover_sent_at, true) + '</span>' : '') + (o.recover_optout_at ? '<br><span class="small muted">no quiere correos</span>' : '') + '</td><td>' + inv + (o.invoice_error && !o.invoice_number ? '<br><span class="small muted">' + esc(o.invoice_error.slice(0, 120)) + '</span>' : '') + '</td></tr>';
       }).join('') : '<tr><td colspan="7" class="muted center">Sin pedidos</td></tr>') + '</tbody></table></div>' + pager(r.total, ordersPage, function (p) { ordersPage = p; loadOrders(); });
     bindPager();
     $$('[data-inv]').forEach(function (b) {
@@ -390,7 +390,7 @@
 
   // ------------------------------------------------------------ ajustes
   async function viewSettings() {
-    var s = await rpc('admin_settings'), P = s.price || {}, S = s.shop || {}, A = s.alerts || {}, I = s.invoicing || {};
+    var s = await rpc('admin_settings'), P = s.price || {}, S = s.shop || {}, A = s.alerts || {}, I = s.invoicing || {}, R = S.recover || {};
     $('#view').innerHTML =
       '<div class="card"><h3>💶 Precio</h3><form id="fpr"><div class="grid2"><div class="f"><label>Precio normal (€, IVA incluido)</label><input id="pr" type="number" step="0.01" min="0.5" value="' + P.regular + '"></div>' +
       '<div class="f"><label>Precio de oferta (€)</label><input id="po" type="number" step="0.01" min="0.5" value="' + P.offer + '"></div></div>' +
@@ -404,6 +404,11 @@
       '<label class="check"><input type="checkbox" id="sg"' + (S.guestBuy ? ' checked' : '') + '> Comprar sin registrarse: con la compra rápida activa, quien no ha entrado paga solo con su email y recibe el código de acceso después. Para probarla antes de activarla: abre tvshow.es/cuenta.html?invitado=1 en una ventana privada y paga con el email de un administrador (se cobra el precio de prueba).</label>' +
       '<div class="f"><label>Precio de la compra de prueba (€). Solo la ven los administradores en «Mi cuenta»: emite una factura simplificada real y no cambia su licencia.</label><input id="stp" type="number" step="0.01" min="0.5" value="' + (S.testPrice || 1) + '"></div>' +
       '<div class="f"><label>Nombre del producto (aparece en el pago y en la factura)</label><input id="sn" value="' + esc(S.productName || '') + '"></div><div id="msh"></div><button class="btn">Guardar tienda</button></form></div>' +
+      '<div class="card"><h3>📨 Compras sin terminar</h3><form id="frc"><p class="small muted">Un único correo, sin descuento y con enlace de baja, a quien empezó a pagar y no acabó. Sale entre las 9:00 y las 22:00 y nunca a quien ya tiene licencia o código, ni a quien no quiere correos.</p>' +
+      '<label class="check"><input type="checkbox" id="rce"' + (R.enabled ? ' checked' : '') + '> Enviar el recordatorio automáticamente</label>' +
+      '<div class="grid2"><div class="f"><label>A quién</label><select id="rca"><option value="permiso">Solo a quien lo pide al pagar o acepta novedades</option><option value="todos"' + (R.audience === 'todos' ? ' selected' : '') + '>A todos, salvo quien no quiere correos</option></select></div>' +
+      '<div class="f"><label>Horas de espera</label><input id="rch" type="number" min="1" max="24" value="' + (R.hours || 3) + '"></div></div><div id="mrc"></div>' +
+      '<div class="row"><button class="btn">Guardar recordatorio</button><button type="button" class="btn ghost sm" id="testRc">Enviarme un ejemplo</button></div></form></div>' +
       '<div class="card"><h3>📄 Facturación (Facturantia)</h3><form id="fin">' +
       '<label class="check"><input type="checkbox" id="ie"' + (I.enabled ? ' checked' : '') + '> Emisión activada</label>' +
       '<label class="check"><input type="checkbox" id="ia"' + (I.admin_only !== false ? ' checked' : '') + '> Solo para compras de administradores (modo de prueba). Las demás quedan pendientes y se pueden emitir a mano.</label>' +
@@ -422,7 +427,9 @@
       '<div class="f"><label>Pantallas al mes a partir de las que marcar una cuenta</label><input id="am" type="number" min="1" value="' + (A.maxDevices30d || 4) + '"></div></div><div id="mal"></div>' +
       '<div class="row"><button class="btn">Guardar avisos</button><button type="button" class="btn ghost sm" id="testMail">Enviarme un correo de prueba</button></div></form></div>';
     $('#fpr').onsubmit = save('price', function () { return { regular: +$('#pr').value, offer: +$('#po').value, offerActive: $('#pa').checked, offerLabel: $('#pl').value.trim(), currency: 'EUR', vatIncluded: true, vatRate: +$('#pv').value }; }, '#mpr');
-    $('#fsh').onsubmit = save('shop', function () { return { open: $('#so').checked, stripe: $('#ss').checked, paypal: $('#sp').checked, quickBuy: $('#sq').checked, guestBuy: $('#sg').checked, testPrice: +$('#stp').value || 1, productName: $('#sn').value.trim() || '¿Quién lo sabe? · Licencia de por vida' }; }, '#msh');
+    $('#fsh').onsubmit = save('shop', function () { return S = Object.assign({}, S, { open: $('#so').checked, stripe: $('#ss').checked, paypal: $('#sp').checked, quickBuy: $('#sq').checked, guestBuy: $('#sg').checked, testPrice: +$('#stp').value || 1, productName: $('#sn').value.trim() || '¿Quién lo sabe? · Licencia de por vida' }); }, '#msh');
+    $('#frc').onsubmit = save('shop', function () { return S = Object.assign({}, S, { recover: { enabled: $('#rce').checked, audience: $('#rca').value, hours: Math.min(24, Math.max(1, +$('#rch').value || 3)) } }); }, '#mrc');
+    $('#testRc').onclick = async function () { var b = this; busy(b, true); try { var r = await fn('admin', { action: 'test_recover' }); note($('#mrc'), r.ok ? 'Ejemplo enviado a tu email.' : 'No se ha podido enviar.', r.ok ? 'okm' : 'err'); } catch (e) { note($('#mrc'), e.message); } busy(b, false); };
     $('#fin').onsubmit = save('invoicing', function () { return { enabled: $('#ie').checked, admin_only: $('#ia').checked, prefix: $('#ip').value.trim().toUpperCase(), auid: $('#iu').value.trim(), serie: $('#isr').value.trim(), serie_rect: $('#isrr').value.trim(), roi: $('#iroi').checked, oss: $('#ioss').checked }; }, '#min');
     $('#foss').onsubmit = save('oss_rates', function () { var o = {}; $$('[data-oss]').forEach(function (i) { o[i.dataset.oss] = +i.value; }); return o; }, '#moss');
     $('#ftx').onsubmit = save('tax_texts', function () { var o = {}; $$('[data-tx]').forEach(function (i) { o[i.dataset.tx] = i.value.trim(); }); return o; }, '#mtx');

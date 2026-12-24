@@ -96,6 +96,7 @@ el precio y marca **Tienda abierta**. Con «Enviarme un correo de prueba» compr
   «Duplicate entry» con facturas_existentes adopta el número existente. El PDF se guarda como enlaces_descarga.pdf
   (descarga directa firmada); el enlace del área de clientes (auid + PHPSESSID) queda como respaldo.
 - Pruebas automáticas (simuladas, sin llamadas reales): `supabase/tests/facturas.test.js` (60 comprobaciones) y `supabase/tests/codigos.test.js` (11).
+- Recordatorio de compra sin terminar: apagado por defecto; se activa en Panel → Ajustes → Compras sin terminar. Lo envía `cron-check` (`_shared/recover.ts`), la baja es `baja.html` y sus pruebas, `supabase/tests/recordatorio.test.js`.
 
 ## Cómo funciona
 - **Cuenta**: email + código de 6 cifras (sin contraseña, sin SMS). La sesión queda guardada en el móvil.
