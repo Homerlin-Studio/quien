@@ -2,6 +2,7 @@
 // No hay archivos de audio: todo se sintetiza, así que pesa poco y carga al instante.
 (function () {
   let onState = null; // aviso a la tele cuando el navegador activa o corta el sonido
+  let out = null, meter = null, meterBuf = null;
   let ctx = null, master, musicBus, sfxBus, delay, noiseBuf;
   let track = null, step = 0, nextTime = 0, timer = null, musicOn = true;
   try { musicOn = localStorage.getItem('qls-music') !== 'off'; } catch (e) {}
@@ -15,7 +16,7 @@
     master = ctx.createGain(); master.gain.value = 0.8;
     const comp = ctx.createDynamicsCompressor();
     comp.threshold.value = -14; comp.ratio.value = 4;
-    master.connect(comp).connect(ctx.destination);
+    master.connect(comp).connect(ctx.destination); out = comp;
     musicBus = ctx.createGain(); musicBus.gain.value = musicOn ? 0.55 : 0; musicBus.connect(master);
     sfxBus = ctx.createGain(); sfxBus.gain.value = 0.9; sfxBus.connect(master);
     // Eco suave para dar sensación de plató.
@@ -529,10 +530,23 @@
     if (musicBus) musicBus.gain.setTargetAtTime(v ? 0.55 : 0, ctx.currentTime, 0.1);
   }
 
+  // Volumen real que sale (pico de los últimos 46 ms). Solo lo usa el registro de diagnóstico.
+  function peak() {
+    if (!ctx || ctx.state !== 'running') return 0;
+    if (!meter) { meter = ctx.createAnalyser(); meter.fftSize = 2048; meterBuf = new Float32Array(2048); out.connect(meter); }
+    meter.getFloatTimeDomainData(meterBuf);
+    let p = 0; for (let i = 0; i < meterBuf.length; i++) p = Math.max(p, Math.abs(meterBuf[i]));
+    return p;
+  }
+  // Cuántas muestras de piano han cargado (0 = suena el sintetizador de reserva).
+  const samples = () => Object.keys(bufs.piano || {}).length;
+
   window.QLSAudio = {
+    peak, samples,
     init, music, sfx, setMusicOn, karaoke, karaokeStop, preload, melody, clicks, tone,
     set onstate(f) { onState = f; },
     get musicOn() { return musicOn; },
+    get state() { return ctx ? ctx.state : 'sin audio'; },
     get unlocked() { return !!ctx && ctx.state === 'running'; }
   };
 })();
