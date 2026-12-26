@@ -248,6 +248,9 @@ html.tv body{position:fixed;top:0;left:0;width:100%;height:100%;overflow:hidden;
 .pause-box h1{font-family:var(--disp);font-weight:400;font-size:160px;margin:0 0 40px;color:var(--gold);text-shadow:0 8px 0 var(--coral2)}
 .pause-box .tv-buttons{justify-content:center}
 .net-banner{position:absolute;top:54px;left:50%;transform:translateX(-50%);background:var(--coral);padding:14px 30px;border-radius:999px;font-size:30px;font-weight:900;z-index:6}
+.net-banner.sound-off{background:var(--gold);color:#1d1440;top:auto;bottom:4px;padding:6px 26px;font-size:26px;white-space:nowrap}
+.sound-ask p{font-size:46px;font-weight:800;line-height:1.4;margin:0}
+.sound-ask p b{color:var(--gold)}
 .hint{position:absolute;right:96px;bottom:14px;font-size:22px;color:rgba(255,255,255,.45);font-weight:800}
 
 /* =================== MÓVIL =================== */

@@ -185,7 +185,28 @@
     const playing = S.round === 11 ? !!V.mine : !!V.playing;
     return { V, played, playing, pending: !played && !playing };
   }
+  // Toca la melodía o la nota en el propio móvil cuando la tele no se oye.
+  let cueKey = null;
+  function playCue(c, key) {
+    if (!c || !c.on || !c.notes || !mic || key === cueKey) return;
+    cueKey = key;
+    const x = mic.ctx, t0 = x.currentTime + Math.max(0.05, c.startIn / 1000);
+    c.notes.forEach((m, i) => {
+      const t = t0 + i * c.spb, end = t + c.spb * 0.9;
+      // Una octava por encima de la voz: los altavoces de los móviles casi no dan graves.
+      [[m + 12, 0.4], [m + 24, 0.12]].forEach(([n, vol]) => {
+        const o = x.createOscillator(), g = x.createGain();
+        o.type = 'triangle'; o.frequency.value = 440 * Math.pow(2, (n - 69) / 12);
+        g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(vol, t + 0.02);
+        g.gain.setValueAtTime(vol, end - 0.12); g.gain.exponentialRampToValueAtTime(0.0001, end);
+        o.connect(g).connect(x.destination); o.start(t); o.stop(end + 0.05);
+      });
+    });
+  }
+  const cueBtn = (c) => !c ? '' : c.on ? '<p class="muted">🔊 También suena en tu móvil: sube el volumen.</p>' : '<button class="ghost-btn" data-cue="1">🔇 No la oigo: tocarla en mi móvil</button>';
   function voiceState() {
+    if (S.phase === 'ecoListen' && S.eco) playCue(S.eco.cue, 'e' + S.eco.take);
+    if (S.phase === 'notaListen' && S.nota) playCue(S.nota.cue, 'n' + S.nota.take);
     const VV = voiceView();
     // Micrófono activado tarde (o tras reconectar): la tele lo pone al final de la cola.
     if (VV && mic && VV.pending && Date.now() - lateAt > 4000) { lateAt = Date.now(); send({ t: 'micReady', ok: true }); }
@@ -676,7 +697,11 @@
     // Mientras escribe el nombre no se repinta la pantalla, para no borrarle lo que lleva escrito.
     if (editName && app.querySelector('#nameForm')) return;
 
-    if (ph === 'lobby') {
+    if (S.needSound && (ph === 'lobby' || ph === 'final')) {
+      body = '<section class="block center"><div class="kicker">Un momento</div><h2 class="huge">Activa el sonido de la tele</h2>' +
+        '<p>Pulsa OK en el mando de la tele, o haz clic en la pantalla donde está el juego. La partida empezará sola.</p>' +
+        (S.isHost ? '<button class="ghost-btn" data-cmd="startmute">Empezar sin sonido</button>' : '') + '</section>';
+    } else if (ph === 'lobby') {
       if (editName) body = '<section class="block center"><form id="nameForm" class="card name-edit"><label for="nn">Tu nombre</label>' +
         '<input id="nn" maxlength="14" autocomplete="nickname" placeholder="Cómo te llamas" value="' + esc(me.name || '') + '">' +
         '<div class="selfie-btns"><button class="big go">Guardar</button><button type="button" class="ghost-btn" data-name="cancel">Cancelar</button></div></form></section>';
@@ -851,7 +876,7 @@
       else if (!E.inGame) body = wait('Mira la tele', 'Esta prueba es para quien tiene el micrófono activado.');
       else if (!E.mine) body = E.played ? wait('Has llegado a ' + (E.best || 0) + ' notas', 'Ahora le toca a ' + esc(E.turn) + '.') : wait('Le toca a ' + esc(E.turn), 'Espera tu turno y escucha bien las melodías.');
       else if (ph === 'ecoTurn') body = '<section class="block center"><div class="kicker">El eco</div><h2 class="huge">¡Te toca!</h2><p>Escucha la melodía en la tele y luego cántala tú. Cada acierto, una nota más.</p></section>';
-      else if (ph === 'ecoListen') body = '<section class="block center"><div class="kicker">El eco</div><h2 class="huge">¡Escucha!</h2><p>Memoriza la melodía de ' + E.n + ' notas. Después la cantas tú.</p></section>';
+      else if (ph === 'ecoListen') body = '<section class="block center"><div class="kicker">El eco</div><h2 class="huge">¡Escucha!</h2><p>Memoriza la melodía de ' + E.n + ' notas. Después la cantas tú.</p>' + cueBtn(E.cue) + '</section>';
       else if (ph === 'ecoSing') {
         if (!mic) body = wait('Sin micrófono', 'Activa el micrófono para seguir jugando.');
         else if (eco && eco.sent) body = wait('¡Hecho!', 'Mira la tele…');
@@ -867,7 +892,7 @@
       else if (!N.inGame) body = wait('Mira la tele', 'Esta prueba es para quien tiene el micrófono activado.');
       else if (!N.playing) body = N.mySecs != null ? wait('Has aguantado ' + secs(N.mySecs) + ' s', 'Ahora le toca a ' + esc(N.turn) + '.') : wait('Le toca a ' + esc(N.turn), 'Espera tu turno.');
       else if (ph === 'notaTurn') body = '<section class="block center"><div class="kicker">Aguanta la nota</div><h2 class="huge">¡Te toca!</h2><p>Escucha la nota en la tele y aguántala todo lo que puedas.</p></section>';
-      else if (ph === 'notaListen') body = '<section class="block center"><div class="kicker">Aguanta la nota</div><h2 class="huge">¡Escucha la nota!</h2><p>Cuando acabe, cántala y aguántala sin desafinar.</p></section>';
+      else if (ph === 'notaListen') body = '<section class="block center"><div class="kicker">Aguanta la nota</div><h2 class="huge">¡Escucha la nota!</h2><p>Cuando acabe, cántala y aguántala sin desafinar.</p>' + cueBtn(N.cue) + '</section>';
       else if (ph === 'notaSing') {
         if (nota && nota.done) body = wait(secs(nota.secs) + ' segundos', 'Mira la tele…');
         else { bare = true; body = '<section class="block center sing"><div class="kicker">Aguanta la nota</div><div class="nst" id="nst">¡Canta la nota!</div><div class="cd" id="nsecs">0,0 s</div><div class="meter"><i id="lvl"></i></div><div class="heard" id="heard"></div><p class="muted">Da igual la octava. Si paras o desafinas más de medio segundo, se acaba.</p></section>'; }
@@ -1003,6 +1028,7 @@
     else if (d.risacam) risaCam();
     else if (d.buzz) { if (Date.now() >= openAt) { sure({ t: 'buzz' }); buzz(120); b.disabled = true; b.classList.add('pressed'); } }
     else if (d.mic) { micOn().then((ok) => { if (ok && S && S.phase === 'karaPrep') { readySent = S.kara.singer.id + S.kara.song; sure({ t: 'karaReady', ok: true }); } render(); }); }
+    else if (d.cue) { b.disabled = true; sure({ t: 'cue' }); }
     else if (d.nomic) sure({ t: 'karaReady', ok: false });
     else if (d.vmic) { b.disabled = true; micOn().then((ok) => { if (S) { micSentFor = S.round + ':' + (S.mic ? S.mic.kind : ''); if (ok) lateAt = Date.now(); sure({ t: 'micReady', ok }); } lastHtml = ''; render(); }); }
     else if (d.dib != null) { sure({ t: 'dibA', c: Number(d.dib) }); buzz(30); b.classList.add('on'); app.querySelectorAll('[data-dib]').forEach((x) => { x.disabled = true; if (x !== b) x.classList.add('off'); }); }

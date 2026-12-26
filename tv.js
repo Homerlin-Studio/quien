@@ -196,6 +196,7 @@
     else if (m.t === 'ball') { if (G.pulso && G.phase === 'pulsoPlay') G.pulso.pos[p.id] = { x: +m.x || 0, y: +m.y || 0, in: !!m.in }; }
     else if (m.t === 'pulsoScore') pulsoScore(p, m);
     else if (m.t === 'micReady') micReady(p, m.ok);
+    else if (m.t === 'cue') cueAsk(p);
     else if (m.t === 'hum') onHum(p, m.c);
     else if (m.t === 'ecoScore') ecoScore(p, m);
     else if (m.t === 'ecoNote') ecoNote(p, m);
@@ -235,7 +236,12 @@
   }
 
   function command(c) {
-    if (c === 'start' && (G.phase === 'lobby' || G.phase === 'final')) startGame();
+    if ((c === 'start' || c === 'startmute') && (G.phase === 'lobby' || G.phase === 'final')) {
+      // Empezando desde el móvil, el navegador de la tele puede tener el sonido bloqueado (solo lo
+      // permite tras un toque o una tecla en la propia tele): se pide antes de empezar.
+      if (c === 'start' && !A.unlocked && !G.muteOk) { G.needSound = true; render(); sync(); }
+      else { if (c === 'startmute') G.muteOk = true; startGame(); }
+    }
     else if (c === 'pause') setPaused(true);
     else if (c === 'resume') setPaused(false);
     else if (c === 'skip' && G.onEnd && G.phase !== 'lobby' && G.phase !== 'final') { G.paused = false; endPhase(); }
@@ -291,12 +297,32 @@
   function unlockAudio() {
     if (A.unlocked) return;
     A.init(); A.preload();
-    startSoundWhenReady(0);
+    if (!soundWait) { soundWait = true; startSoundWhenReady(0); }
+  }
+  let soundWait = false;
+  // El navegador acaba de activar (o de cortar) el sonido.
+  A.onstate = () => {
+    diag('tele', 'sonido', { on: A.unlocked, phase: G.phase });
+    if (A.unlocked) {
+      A.preload();
+      if (G.needSound) return startGame();
+      // Si se activa mientras tocaba la melodía o la nota, se vuelve a tocar para que se oiga entera.
+      if (!G.paused && G.phase === 'ecoListen') { G.onEnd = null; return ecoListen(); }
+      if (!G.paused && G.phase === 'notaListen') { G.onEnd = null; return notaListen(); }
+    }
+    render(); sync();
+  };
+  // Toque o tecla en la tele mientras se pide el sonido: la partida arranca al activarse y, si este
+  // navegador no lo permite de ninguna manera, arranca igualmente.
+  function soundGesture() {
+    unlockAudio();
+    setTimeout(() => { if (G.needSound) { G.muteOk = true; startGame(); } }, 2500);
   }
   // El navegador tarda un instante en activar el audio tras el primer toque: esperamos a que esté
   // de verdad en marcha antes de arrancar la música de la pantalla actual (antes se perdía).
   function startSoundWhenReady(n) {
-    if (!A.unlocked) { if (n < 50) setTimeout(() => startSoundWhenReady(n + 1), 100); return; }
+    if (!A.unlocked) { if (n < 50) setTimeout(() => startSoundWhenReady(n + 1), 100); else soundWait = false; return; }
+    soundWait = false; A.preload();
     setTimeout(() => { if (!['reveal', 'intro', 'surprise', 'duelResult', 'swapDone', 'final', 'karaSing', 'karaResult', 'buzzAnswer', 'buzzReveal', 'buzzWinner', 'statFreeze', 'statResult', 'statWinner', 'pulsoEnd', 'pulsoResult', 'humReveal', 'ecoResult', 'ecoWinner', 'ecoTurn', 'notaTurn', 'notaShow', 'ascTurn', 'ascShow', 'notaResult', 'ascResult', 'dibReveal', 'dibAward'].concat(VOICE_QUIET).includes(G.phase)) soundFor(G.phase); render(); }, 60);
   }
   function endPhase() { const f = G.onEnd; G.onEnd = null; if (f) f(); }
@@ -330,6 +356,7 @@
 
   // ---------- Partida ----------
   function startGame() {
+    G.needSound = false;
     G.players = G.players.filter((p) => p.online && !p.bot);
     if (!G.players.length) return;
     G.players.forEach((p) => { p.score = 0; p.last = null; });
@@ -343,6 +370,7 @@
     startRound(G.order[0]);
   }
   function toLobby() {
+    G.needSound = false;
     G.paused = false; G.cur = null; G.round = 0; G.order = null; G.duel = null; G.board = null; G.ladder = null; G.kara = null; G.buzz = null;
     A.karaokeStop();
     G.players = G.players.filter((p) => p.online && !p.bot);
@@ -360,7 +388,12 @@
       G.players.push({ id: 'bot', bot: true, cid: null, name: 'Robot', color: me.color === '#9be15d' ? '#5b8cff' : '#9be15d', level: me.level, score: 0, online: true, answer: null, answerAt: 0, vote: null, last: null });
     }
     // Si alguien se ha ido y ya no hay concursantes suficientes para este reto, se pasa al siguiente.
-    if (!G.test && ROUNDS[r].min > online().length) return startRound(after(r));
+    // y sale de la lista, para que la numeración («Ronda 3 de 8») no dé saltos.
+    if (!G.test && ROUNDS[r].min > online().length) {
+      const nx = after(r);
+      if (G.order) G.order = G.order.filter((x) => x !== r);
+      return startRound(nx);
+    }
     if (r === 3) G.duel = { n: 0, total: online().length >= 3 ? 2 : 1, done: [] };
     if (r === 4) setupBoard();
     if (r === 5) setupLadder();
@@ -930,6 +963,7 @@
   function ecoListen() {
     const E = G.eco;
     E.take++; E.score = null; E.marks = [];
+    E.cueAt = Date.now() + 900;
     A.melody(E.melody, performance.now() + 900, ECO_SPB);
     setPhase('ecoListen', 900 + E.melody.length * ECO_SPB * 1000 + 700, ecoSing);
   }
@@ -994,6 +1028,7 @@
   function notaListen() {
     const N = G.nota;
     N.take++; N.live[N.cur] = { secs: 0, on: false };
+    N.cueAt = Date.now() + 500;
     A.tone(N.target, performance.now() + 500, 2.6);
     setPhase('notaListen', 3700, notaSing);
   }
@@ -1346,6 +1381,18 @@
       .map((p) => ({ id: p.id, name: p.name, color: p.color, score: p.score, online: p.online, step: L ? L[p.id] || 0 : null }));
   }
 
+  // Melodía o nota para el móvil de quien canta: la toca él si la tele no tiene sonido o si ha pulsado
+  // «No la oigo». «on: false» solo ofrece el botón.
+  function cueFor(p, notes, at, spb) {
+    return !A.unlocked || p.cueOn ? { on: true, notes, spb, startIn: at - Date.now() } : { on: false };
+  }
+  function cueAsk(p) {
+    const V = G.phase === 'ecoListen' ? G.eco : G.phase === 'notaListen' ? G.nota : null;
+    if (!V || G.paused || V.cur !== p.id || p.cueOn) return;
+    p.cueOn = true; G.onEnd = null; // se repite desde el principio, ya también en su móvil
+    if (V === G.eco) ecoListen(); else notaListen();
+  }
+
   function view(p) {
     const D = G.duel, B = G.board;
     const v = {
@@ -1354,6 +1401,7 @@
       players: G.players.map((x) => ({ id: x.id, name: x.name, color: x.color, online: x.online, score: x.score }))
     };
     v.roundNo = roundNo(); v.roundsTotal = order().length;
+    v.needSound = !!G.needSound;
     if (G.sense && (G.round === 8 || G.round === 9)) {
       v.sense = { kind: G.sense.kind, ready: G.sense.ready[p.id] || null, remain: remaining() };
       const S = G.stat, P = G.pulso;
@@ -1383,6 +1431,7 @@
       const mine = p.id === E.cur, cp = byId(E.cur);
       v.eco = { mine, turn: cp ? cp.name : '', n: E.melody.length || E.n, take: E.take, remain: remaining(), best: E.best[p.id], played: E.done.includes(p.id), inGame: E.players.includes(p.id) };
       if (G.phase === 'ecoSing' && mine && !G.paused) Object.assign(v.eco, { melody: E.melody, startIn: E.t0 - Date.now(), noteMs: ECO_NOTE_MS, sent: E.score != null });
+      if (G.phase === 'ecoListen' && mine && !G.paused) v.eco.cue = cueFor(p, E.melody, E.cueAt, ECO_SPB);
       if (G.phase === 'ecoResult' && E.last) Object.assign(v.eco, E.last);
       if (G.phase === 'ecoWinner') { const i = E.rank.findIndex((r) => r.id === p.id); v.eco.res = i >= 0 ? Object.assign({ pos: i + 1 }, E.rank[i]) : null; }
     }
@@ -1390,6 +1439,7 @@
     if (N && G.round === 12) {
       const cp = byId(N.cur);
       v.nota = { playing: p.id === N.cur, inGame: N.players.includes(p.id), turn: cp ? cp.name : '', mySecs: N.res[p.id], take: N.take, target: N.target, remain: remaining() };
+      if (G.phase === 'notaListen' && p.id === N.cur && !G.paused) v.nota.cue = cueFor(p, [N.target], N.cueAt, 2.6);
       if (G.phase === 'notaSing' && !G.paused) Object.assign(v.nota, { startIn: N.t0 - Date.now(), max: NOTA_MAX, done: N.res[p.id] != null });
       if (G.phase === 'notaResult') { const i = N.rank.findIndex((r) => r.id === p.id); v.nota.res = i >= 0 ? Object.assign({ pos: i + 1 }, N.rank[i]) : null; }
     }
@@ -1917,7 +1967,7 @@
       const r = ranking();
       const max = Math.max(1, ...r.map((p) => p.score));
       const champ = byId(G.champion);
-      const title = ph === 'final' && champ ? '<h1 class="winner">' + (champ.pic ? avatar(champ, 'champ') : '') + 'Gana <span style="color:' + champ.color + '">' + esc(champ.name) + '</span></h1>' : '<h1>Marcador tras la ronda ' + G.round + '</h1>';
+      const title = ph === 'final' && champ ? '<h1 class="winner">' + (champ.pic ? avatar(champ, 'champ') : '') + 'Gana <span style="color:' + champ.color + '">' + esc(champ.name) + '</span></h1>' : '<h1>Marcador tras la ronda ' + roundNo() + ' de ' + order().length + '</h1>';
       h = '<div class="scores">' + title + '<ol class="rank">' + r.map((p, i) =>
         '<li style="--pc:' + p.color + '"><span class="pos">' + (i + 1) + '</span><span class="nm">' + avatar(p, 'sm') + esc(p.name) + '</span>' +
         '<span class="track"><i style="width:' + Math.max(4, Math.round(100 * p.score / max)) + '%"></i></span><span class="pts">' + p.score + '</span></li>').join('') + '</ol>' +
@@ -1927,6 +1977,8 @@
       h += '<div class="overlay"><div class="pause-box"><h1>Pausa</h1>' +
         buttons([{ act: 'resume', label: 'Continuar', primary: true }, { act: 'skip', label: 'Saltar' }, { act: 'end', label: 'Terminar partida' }]) + '</div></div>';
     }
+    if (G.needSound) h += '<div class="overlay sound-ask"><div class="pause-box"><h1>¡Falta el sonido!</h1><p>Pulsa <b>OK</b> en el mando o haz clic en esta pantalla.<br>La partida empezará sola.</p></div></div>';
+    else if (!A.unlocked && ph !== 'lobby' && !G.netError) h += '<div class="net-banner sound-off">🔇 Sin sonido: pulsa OK en el mando o haz clic en esta pantalla</div>';
     if (G.netError) h += '<div class="net-banner">Sin conexión con el servidor de la sala. Reintentando…</div>';
     const hint = G.ensayo ? (ph === 'karaSing' ? 'Atrás: parar' : '') : 'Atrás: pausa';
     if (ph !== 'lobby' && ph !== 'final' && !G.paused && hint) h += '<div class="hint">' + hint + '</div>';
@@ -2184,8 +2236,10 @@
     focusIndex = Math.max(0, Math.min(focusIndex, f.length - 1));
     f[focusIndex].focus({ preventScroll: true });
   }
-  document.addEventListener('pointerdown', unlockAudio);
+  // En pantallas táctiles el navegador solo da permiso de sonido al levantar el dedo, no al apoyarlo.
+  ['pointerdown', 'pointerup', 'touchend', 'click', 'keyup'].forEach((ev) => document.addEventListener(ev, unlockAudio));
   stage.addEventListener('click', (e) => {
+    if (G.needSound) { soundGesture(); return; }
     const b = e.target.closest('[data-act]');
     if (!b || b.disabled) return;
     act(b.dataset.act);
@@ -2221,6 +2275,11 @@
   document.addEventListener('keydown', (e) => {
     const k = e.keyCode;
     unlockAudio();
+    if (G.needSound) {
+      e.preventDefault();
+      if (BACK.includes(k)) { G.needSound = false; render(); sync(); } else soundGesture();
+      return;
+    }
     const f = focusables();
     const cur = f[focusIndex];
     if ((k === 38 || k === 40) && cur && cur.dataset.row != null) {

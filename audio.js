@@ -1,15 +1,17 @@
 // Música y efectos de concurso, generados en el navegador con Web Audio.
 // No hay archivos de audio: todo se sintetiza, así que pesa poco y carga al instante.
 (function () {
+  let onState = null; // aviso a la tele cuando el navegador activa o corta el sonido
   let ctx = null, master, musicBus, sfxBus, delay, noiseBuf;
   let track = null, step = 0, nextTime = 0, timer = null, musicOn = true;
   try { musicOn = localStorage.getItem('qls-music') !== 'off'; } catch (e) {}
 
   function init() {
-    if (ctx) { if (ctx.state === 'suspended') ctx.resume(); return ctx; }
+    if (ctx) { if (ctx.state !== 'running') { const r = ctx.resume(); if (r && r.catch) r.catch(() => {}); } return ctx; }
     const AC = window.AudioContext || window.webkitAudioContext;
     if (!AC) return null;
     ctx = new AC();
+    ctx.onstatechange = () => { if (onState) onState(ctx.state); };
     master = ctx.createGain(); master.gain.value = 0.8;
     const comp = ctx.createDynamicsCompressor();
     comp.threshold.value = -14; comp.ratio.value = 4;
@@ -27,6 +29,8 @@
     return ctx;
   }
 
+  // Con el sonido bloqueado no se programa nada: se quedaría en cola y sonaría todo de golpe al activarlo.
+  const ready = () => !!init() && ctx.state === 'running';
   const hz = (m) => 440 * Math.pow(2, (m - 69) / 12);
 
   // ---------- Instrumentos ----------
@@ -252,7 +256,7 @@
 
   // ---------- Efectos ----------
   function sfx(name) {
-    if (!init()) return;
+    if (!ready()) return;
     const t = ctx.currentTime + 0.02, b = sfxBus;
     switch (name) {
       case 'join': // alguien entra
@@ -496,20 +500,27 @@
     return bus;
   }
   const atPerf = (p) => ctx.currentTime + Math.max(0.05, (p - performance.now()) / 1000);
+  // Las muestras de instrumentos están grabadas muy bajas (pico 0,1; la batería, 0,9). En la música van
+  // de fondo, pero aquí la nota ES el reto: se suben para que se oigan tanto como la sintonía.
+  const CUE_GAIN = 9;
+  function cueNote(bus, inst, m, t, dur, vol, rel) {
+    const loaded = bufs[inst] && Object.keys(bufs[inst]).length > 0; // sin muestras suena el sintetizador, que ya va alto
+    samp(bus, inst, m, t, dur, loaded ? vol * CUE_GAIN : vol, rel);
+  }
   function melody(notes, startPerf, spb) {
-    if (!init()) return;
+    if (!ready()) return;
     const bus = cueBus(), t0 = atPerf(startPerf);
-    notes.forEach((m, i) => { samp(bus, 'piano', m, t0 + i * spb, spb * 0.9, 0.55, 0.25); samp(bus, 'flute', m + 12, t0 + i * spb, spb * 0.85, 0.18, 0.15); });
+    notes.forEach((m, i) => { cueNote(bus, 'piano', m, t0 + i * spb, spb * 0.9, 0.55, 0.25); cueNote(bus, 'flute', m + 12, t0 + i * spb, spb * 0.85, 0.3, 0.15); });
   }
   function clicks(n, startPerf, spb) {
-    if (!init()) return;
+    if (!ready()) return;
     const bus = cueBus(), t0 = atPerf(startPerf);
     for (let k = 0; k < n; k++) drum(bus, 'stick', t0 + k * spb, k === 0 ? 0.9 : 0.6, 0.15);
   }
   function tone(m, startPerf, dur) {
-    if (!init()) return;
+    if (!ready()) return;
     const bus = cueBus(), t0 = atPerf(startPerf);
-    samp(bus, 'piano', m, t0, dur, 0.5, 0.4); samp(bus, 'flute', m + 12, t0 + 0.05, dur - 0.1, 0.22, 0.3); samp(bus, 'strings', m, t0, dur, 0.18, 0.4);
+    cueNote(bus, 'piano', m, t0, dur, 0.5, 0.4); cueNote(bus, 'flute', m + 12, t0 + 0.05, dur - 0.1, 0.3, 0.3); cueNote(bus, 'strings', m, t0, dur, 0.3, 0.4);
   }
 
   function setMusicOn(v) {
@@ -520,6 +531,7 @@
 
   window.QLSAudio = {
     init, music, sfx, setMusicOn, karaoke, karaokeStop, preload, melody, clicks, tone,
+    set onstate(f) { onState = f; },
     get musicOn() { return musicOn; },
     get unlocked() { return !!ctx && ctx.state === 'running'; }
   };
