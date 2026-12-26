@@ -352,7 +352,7 @@
     var ph = $('#playHere'); if (ph) ph.onclick = async function (e) {
       e.preventDefault(); busy(ph, true);
       try {
-        var r = await rpc('tv_session_self', { p_device: deviceName() });
+        var r = await rpc('tv_session_self', { p_device: deviceName(), p_device_id: TVS.deviceId() });
         if (!r.ok) throw new Error(r.reason);
         localStorage.setItem('tvs-tv-token', r.token);
         location.href = './?tv=1';

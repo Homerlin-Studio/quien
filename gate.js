@@ -69,7 +69,7 @@ window.QLSGate = (function () {
   function startPairing(why) {
     clearTimeout(pollT);
     var load = window.qrcode ? Promise.resolve() : new Promise(function (ok) { var s = document.createElement('script'); s.src = 'vendor/qrcode.js'; s.onload = ok; document.body.appendChild(s); });
-    load.then(function () { return TVS.rpc('tv_pair_start', { p_device: device() }); }).then(function (p) {
+    load.then(function () { return TVS.rpc('tv_pair_start', { p_device: device(), p_device_id: TVS.deviceId() }); }).then(function (p) {
       pair = p;
       var url = TVS.base() + 'cuenta.html?vincular=' + p.code;
       show('<div class="g-in"><div class="g-l">' + (why ? '<div class="g-warn">' + why + '</div>' : '') +
