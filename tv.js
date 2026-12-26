@@ -140,7 +140,7 @@
   // ---------- Registro de diagnóstico (solo cuentas de pruebas, settings.diag_emails) ----------
   // La tele junta lo que pasa en la partida y lo que cuentan los móviles (modelo, navegador, permisos,
   // errores) y lo sube cada 10 s. Para el resto de cuentas no se guarda ni se envía nada.
-  const DIAG = { on: false, buf: [], busy: false };
+  const DIAG = { on: false, buf: [], busy: false, peak: 0, since: Date.now() };
   function diag(device, kind, detail) {
     if (DIAG.off) return;
     DIAG.buf.push({ game: code, device: String(device || '').slice(0, 120), kind, detail: detail == null ? null : detail, at: Date.now() });
@@ -157,11 +157,20 @@
     const t = window.QLSGate && QLSGate.token ? QLSGate.token() : null;
     if (!t || !window.TVS || !TVS.on) { DIAG.off = true; return; }
     diag('tele', 'inicio', { ua: navigator.userAgent, url: location.href.replace(/[?#].*$/, ''), secure: window.isSecureContext, size: innerWidth + 'x' + innerHeight, body: document.body.clientWidth + 'x' + document.body.clientHeight, dpr: window.devicePixelRatio });
-    TVS.rpc('tv_diag_enabled', { p_token: t }).then((ok) => { if (ok === true) { DIAG.on = true; diagFlush(); } else { DIAG.off = true; DIAG.buf = []; } }).catch(() => {});
+    TVS.rpc('tv_diag_enabled', { p_token: t }).then((ok) => { if (ok === true) { DIAG.on = true; setInterval(() => { DIAG.peak = Math.max(DIAG.peak, A.peak()); }, 40); diagFlush(); } else { DIAG.off = true; DIAG.buf = []; } }).catch(() => {});
     setInterval(diagFlush, 10000);
     addEventListener('pagehide', diagFlush);
     addEventListener('error', (e) => diag('tele', 'error', { msg: String(e.message).slice(0, 300), at: (e.filename || '').split('/').pop() + ':' + e.lineno }));
   })();
+  // Al cambiar de fase: cómo ha ido la que acaba (duración y volumen real que ha salido por la tele) y cuál empieza.
+  function diagPhase(phase) {
+    if (DIAG.off) return;
+    const d = { phase, round: G.round, ronda: roundNo() + ' de ' + order().length, online: online().length,
+      prev: G.phase, ms: Date.now() - DIAG.since, pico: Math.round(DIAG.peak * 1000) / 1000, audio: A.state, musica: A.musicOn, muestras: A.samples() };
+    if (phase === 'scores' || phase === 'final') d.puntos = ranking().map((p) => p.name + ': ' + p.score);
+    DIAG.peak = 0; DIAG.since = Date.now();
+    diag('tele', 'fase', d);
+  }
   const pdev = (p) => (p ? p.name : '?') + (p && p.dev ? ' · ' + p.dev : '');
 
   function onMessage(cid, m) {
@@ -236,6 +245,7 @@
   }
 
   function command(c) {
+    diag('tele', 'orden', { c, phase: G.phase, audio: A.state });
     if ((c === 'start' || c === 'startmute') && (G.phase === 'lobby' || G.phase === 'final')) {
       // Empezando desde el móvil, el navegador de la tele puede tener el sonido bloqueado (solo lo
       // permite tras un toque o una tecla en la propia tele): se pide antes de empezar.
@@ -250,7 +260,7 @@
 
   // ---------- Reloj de fases ----------
   function setPhase(phase, ms, onEnd) {
-    if (phase !== G.phase) diag('tele', 'fase', { phase, round: G.round, online: online().length });
+    diagPhase(phase);
     G.phase = phase; G.phaseDur = ms || 0; G.phaseEnd = ms ? Date.now() + ms : 0; G.onEnd = onEnd || null;
     focusIndex = 0; soundFor(phase); render(); sync();
   }
@@ -1389,6 +1399,7 @@
   function cueAsk(p) {
     const V = G.phase === 'ecoListen' ? G.eco : G.phase === 'notaListen' ? G.nota : null;
     if (!V || G.paused || V.cur !== p.id || p.cueOn) return;
+    diag(pdev(p), 'noLaOigo', { phase: G.phase });
     p.cueOn = true; G.onEnd = null; // se repite desde el principio, ya también en su móvil
     if (V === G.eco) ecoListen(); else notaListen();
   }
