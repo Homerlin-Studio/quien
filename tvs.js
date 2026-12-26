@@ -20,5 +20,18 @@ window.TVS = (function () {
   }
   // Carpeta base de la web (sirve igual en tvshow.es/ que en usuario.github.io/quien/).
   function base() { return location.origin + location.pathname.replace(/[^/]*$/, ''); }
-  return { on: on, C: C, rpc: rpc, settings: settings, base: base };
+  // Identificador aleatorio de este navegador: distingue aparatos al activar pantallas, para que repetir en
+  // la misma tele no cuente como otra. Si no se puede guardar, no se envía ninguno.
+  function deviceId() {
+    try {
+      var k = 'tvs-aparato', id = localStorage.getItem(k);
+      if (!id) {
+        id = Array.prototype.map.call(crypto.getRandomValues(new Uint8Array(16)), function (b) { return ('0' + b.toString(16)).slice(-2); }).join('');
+        localStorage.setItem(k, id);
+        id = localStorage.getItem(k);
+      }
+      return id;
+    } catch (e) { return null; }
+  }
+  return { on: on, C: C, rpc: rpc, settings: settings, base: base, deviceId: deviceId };
 })();

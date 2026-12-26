@@ -112,9 +112,9 @@
       kpi(s.users, 'usuarios registrados') + kpi(s.licenses, 'licencias activas') + kpi(s.licenses_paid, 'compradas') + kpi(s.licenses_code, 'por código') +
       kpi(money(s.revenue_cents), 'ingresos totales (' + s.orders_paid + ' pedidos)') + kpi(money(s.revenue_30d_cents), 'ingresos últimos 30 días') +
       kpi(s.codes_free, 'códigos libres') + kpi(s.codes_sent || 0, 'códigos enviados sin usar') + kpi(s.screens_24h, 'pantallas jugando (24 h)') +
-      kpi(s.invoice_errors, 'pedidos sin factura', s.invoice_errors > 0) + kpi(s.suspicious, 'cuentas con muchas pantallas', s.suspicious > 0) + '</div>' +
+      kpi(s.invoice_errors, 'pedidos sin factura', s.invoice_errors > 0) + kpi(s.suspicious, 'cuentas con muchos aparatos', s.suspicious > 0) + '</div>' +
       (s.invoice_errors ? '<div class="msg err">Hay ' + s.invoice_errors + ' pedido(s) pagados sin factura. <button class="link" id="goInv">Revisarlos</button></div>' : '') +
-      (s.suspicious ? '<div class="msg info">Hay ' + s.suspicious + ' cuenta(s) que han activado muchas pantallas este mes (posible cuenta compartida). <button class="link" id="goSus">Verlas</button></div>' : '') +
+      (s.suspicious ? '<div class="msg info">Hay ' + s.suspicious + ' cuenta(s) que han usado muchos aparatos distintos en 30 días (posible cuenta compartida). <button class="link" id="goSus">Verlas</button></div>' : '') +
       '<div class="card"><h3>Uso del plan gratuito</h3><p class="small muted">Si algo pasa del 80 %, se envía un aviso a ' + esc(C.contactEmail || 'info@homerlin.com') + ' cada día que siga así (como mucho cada 3 días).</p>' +
       bar('Base de datos (Supabase)', u.db_bytes, u.db_limit_bytes, mb) + bar('Usuarios activos del mes (Supabase)', u.mau, u.mau_limit) +
       '<div style="margin:0 0 14px"><div class="row" style="justify-content:space-between"><b>Correos por Piensa Solutions (SMTP)</b><span class="muted small">' + (u.smtp_today || 0) + ' hoy · ' + (u.smtp_month || 0) + ' este mes</span></div><p class="small muted" style="margin:4px 0 0">Es el envío principal. No cuenta para el límite de Resend.</p></div>' +
@@ -128,25 +128,25 @@
   var usersFilter = 'todos', usersSearch = '', usersPage = 0, PAGE = 50;
   async function viewUsers() {
     $('#view').innerHTML = '<div class="card"><div class="tools"><input id="us" type="search" placeholder="Buscar por email, nombre, NIF o teléfono" value="' + esc(usersSearch) + '">' +
-      '<select id="uf">' + [['todos', 'Todos'], ['con_licencia', 'Con licencia'], ['sin_licencia', 'Sin licencia'], ['regalo', 'Con código de regalo'], ['sospechosos', 'Muchas pantallas'], ['bloqueados', 'Bloqueados']].map(function (o) { return '<option value="' + o[0] + '"' + (o[0] === usersFilter ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('') + '</select>' +
+      '<select id="uf">' + [['todos', 'Todos'], ['con_licencia', 'Con licencia'], ['sin_licencia', 'Sin licencia'], ['regalo', 'Con código de regalo'], ['sospechosos', 'Muchos aparatos'], ['bloqueados', 'Bloqueados']].map(function (o) { return '<option value="' + o[0] + '"' + (o[0] === usersFilter ? ' selected' : '') + '>' + o[1] + '</option>'; }).join('') + '</select>' +
       '<button class="btn sm turq" id="newU">+ Crear usuario</button><button class="btn ghost sm" id="expU">Exportar CSV</button></div><div id="ut"></div></div>';
     var t; $('#us').oninput = function () { clearTimeout(t); t = setTimeout(function () { usersSearch = $('#us').value; usersPage = 0; loadUsers(); }, 300); };
     $('#uf').onchange = function () { usersFilter = this.value; usersPage = 0; loadUsers(); };
     $('#newU').onclick = createUserModal;
     $('#expU').onclick = async function () {
       var r = await rpc('admin_users', { p_search: usersSearch, p_filter: usersFilter, p_limit: 200, p_offset: 0 });
-      download('usuarios.csv', csv([['email', 'nombre', 'licencia', 'origen', 'pantallas_30d', 'ultimo_juego', 'alta']].concat(r.rows.map(function (u) { return [u.email, u.bill_name, u.license ? 'sí' : 'no', u.source, u.screens_30d, u.last_play, u.created_at]; }))));
+      download('usuarios.csv', csv([['email', 'nombre', 'licencia', 'origen', 'aparatos_30d', 'activaciones_30d', 'ultimo_juego', 'alta']].concat(r.rows.map(function (u) { return [u.email, u.bill_name, u.license ? 'sí' : 'no', u.source, u.screens_30d, u.activations_30d, u.last_play, u.created_at]; }))));
     };
     await loadUsers();
   }
   async function loadUsers() {
     var r = await rpc('admin_users', { p_search: usersSearch, p_filter: usersFilter, p_limit: PAGE, p_offset: usersPage * PAGE });
     var src = { stripe: 'Stripe', paypal: 'PayPal', code: 'Código', admin: 'Admin' };
-    $('#ut').innerHTML = '<div class="tbl"><table><thead><tr><th>Email</th><th>Nombre</th><th>Licencia</th><th>Pantallas (30 d)</th><th>Último juego</th><th>Alta</th></tr></thead><tbody>' +
+    $('#ut').innerHTML = '<div class="tbl"><table><thead><tr><th>Email</th><th>Nombre</th><th>Licencia</th><th>Aparatos (30 d)</th><th>Último juego</th><th>Alta</th></tr></thead><tbody>' +
       (r.rows.length ? r.rows.map(function (u) {
         return '<tr class="click" data-u="' + u.id + '"><td><b>' + esc(u.email) + '</b>' + (u.is_admin ? ' <span class="pill y">admin</span>' : '') + (u.blocked ? ' <span class="pill r">bloqueado</span>' : '') + '</td><td>' + esc(u.bill_name || '') + '</td>' +
           '<td>' + (u.license ? '<span class="pill g">activa · ' + (src[u.source] || '') + '</span>' : u.source ? '<span class="pill r">quitada</span>' : '<span class="pill">no</span>') + '</td>' +
-          '<td>' + u.screens_30d + (u.suspicious ? ' <span class="pill r">⚠ revisar</span>' : '') + '</td><td>' + date(u.last_play, true) + '</td><td>' + date(u.created_at, true) + '</td></tr>';
+          '<td title="' + u.activations_30d + ' activaciones en 30 días">' + u.screens_30d + (u.suspicious ? ' <span class="pill r">⚠ revisar</span>' : '') + '</td><td>' + date(u.last_play, true) + '</td><td>' + date(u.created_at, true) + '</td></tr>';
       }).join('') : '<tr><td colspan="6" class="muted center">Sin resultados</td></tr>') + '</tbody></table></div>' + pager(r.total, usersPage, function (p) { usersPage = p; loadUsers(); });
     $$('[data-u]').forEach(function (tr) { tr.onclick = function () { userModal(tr.dataset.u); }; });
     bindPager();
@@ -424,7 +424,7 @@
       [['ue_b2b', 'Empresa de la UE (inversión del sujeto pasivo)'], ['ue_oss', 'Particular de la UE (OSS)'], ['fuera_ue', 'Fuera de la UE']].map(function (k) { return '<div class="f"><label>' + k[1] + '</label><textarea data-tx="' + k[0] + '" rows="2">' + esc((s.tax_texts || {})[k[0]] || '') + '</textarea></div>'; }).join('') +
       '<div id="mtx"></div><button class="btn">Guardar textos</button></form></div>' +
       '<div class="card"><h3>🔔 Avisos</h3><form id="fal"><div class="grid2"><div class="f"><label>Email para avisos de límites</label><input id="ae" type="email" value="' + esc(A.email || '') + '"></div>' +
-      '<div class="f"><label>Pantallas al mes a partir de las que marcar una cuenta</label><input id="am" type="number" min="1" value="' + (A.maxDevices30d || 4) + '"></div></div><div id="mal"></div>' +
+      '<div class="f"><label>Marcar una cuenta si usa más de este número de aparatos distintos en 30 días</label><input id="am" type="number" min="1" value="' + (A.maxDevices30d || 4) + '"></div></div><div id="mal"></div>' +
       '<div class="row"><button class="btn">Guardar avisos</button><button type="button" class="btn ghost sm" id="testMail">Enviarme un correo de prueba</button></div></form></div>';
     $('#fpr').onsubmit = save('price', function () { return { regular: +$('#pr').value, offer: +$('#po').value, offerActive: $('#pa').checked, offerLabel: $('#pl').value.trim(), currency: 'EUR', vatIncluded: true, vatRate: +$('#pv').value }; }, '#mpr');
     $('#fsh').onsubmit = save('shop', function () { return S = Object.assign({}, S, { open: $('#so').checked, stripe: $('#ss').checked, paypal: $('#sp').checked, quickBuy: $('#sq').checked, guestBuy: $('#sg').checked, testPrice: +$('#stp').value || 1, productName: $('#sn').value.trim() || '¿Quién lo sabe? · Licencia de por vida' }); }, '#msh');
