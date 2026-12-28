@@ -5,6 +5,27 @@
   const PREFIX = 'quienlosabe-v1-';
   const LOCAL = new URLSearchParams(location.search).has('local');
 
+  // Servidores STUN para la conexión directa. (Los TURN que PeerJS trae por defecto ya no existen.)
+  const STUN = [{ urls: ['stun:stun.l.google.com:19302', 'stun:stun.cloudflare.com:3478'] }];
+  const peerOpts = (extra) => ({ debug: 0, config: { iceServers: STUN.concat(extra || []), sdpSemantics: 'unified-plan' } });
+
+  // Servidor puente (TURN) para los móviles que no pueden hablar directamente con la tele: datos móviles,
+  // wifi de invitados… Las claves son temporales y el servidor solo las da para una sala abierta.
+  // Si no está disponible devuelve null y se sigue intentando la conexión directa.
+  function fetchRelay(code) {
+    const T = window.TVS;
+    if (!T || !T.on) return Promise.resolve(null);
+    const ctl = typeof AbortController === 'function' ? new AbortController() : null;
+    const t = setTimeout(() => ctl && ctl.abort(), 6000);
+    return fetch(T.C.supabaseUrl.replace(/\/$/, '') + '/functions/v1/puente', {
+      method: 'POST', headers: { 'Content-Type': 'application/json', apikey: T.C.supabaseKey },
+      body: JSON.stringify({ sala: code }), signal: ctl ? ctl.signal : undefined
+    }).then((r) => (r.ok ? r.json() : null))
+      .then((d) => (d && Array.isArray(d.iceServers) && d.iceServers.length ? { servers: d.iceServers, until: Date.now() + (d.ttl || 3600) * 800 } : null))
+      .catch(() => null)
+      .then((v) => { clearTimeout(t); return v; });
+  }
+
   // ---------- Tele (anfitrión de la sala) ----------
   function createRoom(code, handlers) {
     return LOCAL ? localRoom(code, handlers) : peerRoom(code, handlers);
@@ -15,7 +36,7 @@
     const seen = new Set();  // acuses ya procesados (evita duplicados al reenviar)
     let peer, n = 0;
     function open() {
-      peer = new Peer(PREFIX + code, { debug: 0 });
+      peer = new Peer(PREFIX + code, peerOpts());
       peer.on('open', () => h.onReady && h.onReady());
       peer.on('connection', (conn) => {
         const cid = 'c' + (++n);
@@ -87,16 +108,38 @@
     let seq = 0;
     const pending = new Map(); // k -> { m, at, sent }: mensajes importantes hasta que la tele confirma
     const isOpen = () => conn && conn.open;
+    // Si la conexión no se abre a tiempo no se espera para siempre: se pide el servidor puente y se repite.
+    let watch = null, fails = 0, relay = null, asking = false;
     function retry() { if (!closed) { clearTimeout(timer); timer = setTimeout(connect, 1500); } }
+    function calm() { clearTimeout(watch); watch = null; }
+    function stalled() {
+      calm();
+      if (closed || asking || isOpen()) return;
+      fails++; asking = true;
+      h.onStatus && h.onStatus(fails > 1 ? 'blocked' : 'connecting');
+      clearTimeout(timer);
+      const fresh = relay && Date.now() < relay.until;
+      (fresh ? Promise.resolve(relay) : fetchRelay(code)).then((v) => {
+        asking = false;
+        if (closed || isOpen()) return;
+        relay = v;
+        // Los servidores se fijan al crear el Peer: hay que empezar con uno nuevo.
+        const old = peer; peer = null; conn = null;
+        if (old) try { old.destroy(); } catch (e) {}
+        if (fails > 1) retry(); else connect();
+      });
+    }
     function connect() {
-      if (closed) return;
-      h.onStatus && h.onStatus('connecting');
+      if (closed || asking) return;
+      h.onStatus && h.onStatus(fails > 1 ? 'blocked' : 'connecting');
+      if (!watch) watch = setTimeout(stalled, relay ? 15000 : 6000);
       if (!peer || peer.destroyed) {
-        peer = new Peer({ debug: 0 });
-        peer.on('open', dial);
-        peer.on('disconnected', () => { try { peer.reconnect(); } catch (e) {} });
-        peer.on('error', (err) => {
-          if (err.type === 'peer-unavailable') h.onStatus && h.onStatus('noroom');
+        const p = peer = new Peer(peerOpts(relay && relay.servers));
+        p.on('open', () => { if (p === peer) dial(); });
+        p.on('disconnected', () => { if (p === peer) try { p.reconnect(); } catch (e) {} });
+        p.on('error', (err) => {
+          if (p !== peer) return;
+          if (err.type === 'peer-unavailable') { calm(); fails = 0; h.onStatus && h.onStatus('noroom'); }
           retry();
         });
       } else if (peer.open) dial();
@@ -109,10 +152,12 @@
       if (old) { try { old.close(); } catch (e) {} }
       const c = peer.connect(PREFIX + code, { reliable: true });
       conn = c;
+      let opened = false;
       // Los eventos de una conexión antigua ya no cuentan: antes podían lanzar otra
       // reconexión justo cuando la nueva estaba abriéndose y se perdían pulsaciones.
       c.on('open', () => {
         if (c !== conn) return;
+        opened = true; calm(); fails = 0;
         lastIn = Date.now();
         h.onStatus && h.onStatus('open');
         h.onOpen && h.onOpen();
@@ -125,7 +170,7 @@
         if (d && d.__ack) { pending.delete(d.__ack); return; }
         h.onMessage(d);
       });
-      const lost = () => { if (c !== conn) return; conn = null; h.onStatus && h.onStatus('lost'); retry(); };
+      const lost = () => { if (c !== conn) return; conn = null; if (!opened) { stalled(); return; } h.onStatus && h.onStatus('lost'); retry(); };
       c.on('close', lost);
       c.on('error', lost);
     }
@@ -164,7 +209,7 @@
         flush(false);
       },
       close() {
-        closed = true; clearTimeout(timer); clearInterval(beat); clearInterval(resend);
+        closed = true; clearTimeout(timer); calm(); clearInterval(beat); clearInterval(resend);
         document.removeEventListener('visibilitychange', wake); removeEventListener('online', wake); removeEventListener('pageshow', wake);
         try { peer.destroy(); } catch (e) {}
       }

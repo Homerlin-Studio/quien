@@ -84,13 +84,22 @@
   function openRoom() {
     try { sessionStorage.setItem('qls-room', code); } catch (e) {}
     room = QLSNet.createRoom(code, {
-      onReady() { G.ready = true; G.netError = false; render(); },
+      onReady() { G.ready = true; G.netError = false; render(); announceRoom(); },
       onError(kind) {
         if (kind === 'taken') { room.close(); code = newCode(); openRoom(); render(); }
         else { G.netError = true; render(); }
       },
       onMessage, onLeave, onCall: risaCall
     });
+  }
+  // Avisa al servidor de que esta sala está abierta: solo así da el servidor puente a los móviles que lo necesiten.
+  let announceT = null;
+  function announceRoom() {
+    clearTimeout(announceT);
+    const t = window.QLSGate && QLSGate.token ? QLSGate.token() : null;
+    if (QLSNet.LOCAL || !t || !window.TVS || !TVS.on) return;
+    const next = (ms) => { clearTimeout(announceT); announceT = setTimeout(announceRoom, ms); };
+    TVS.rpc('tv_room_open', { p_token: t, p_code: code }).then(() => next(30 * 60000), () => next(5 * 60000));
   }
   function joinUrl() {
     const base = location.origin + location.pathname.replace(/index\.html$/, '');
