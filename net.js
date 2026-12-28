@@ -11,7 +11,7 @@
 
   // Servidor puente (TURN) para los móviles que no pueden hablar directamente con la tele: datos móviles,
   // wifi de invitados… Las claves son temporales y el servidor solo las da para una sala abierta.
-  // Si no está disponible devuelve null y se sigue intentando la conexión directa.
+  // Si no está disponible devuelve null y se sigue intentando la conexión directa; { limit } = cupo gratuito agotado.
   function fetchRelay(code) {
     const T = window.TVS;
     if (!T || !T.on) return Promise.resolve(null);
@@ -20,8 +20,8 @@
     return fetch(T.C.supabaseUrl.replace(/\/$/, '') + '/functions/v1/puente', {
       method: 'POST', headers: { 'Content-Type': 'application/json', apikey: T.C.supabaseKey },
       body: JSON.stringify({ sala: code }), signal: ctl ? ctl.signal : undefined
-    }).then((r) => (r.ok ? r.json() : null))
-      .then((d) => (d && Array.isArray(d.iceServers) && d.iceServers.length ? { servers: d.iceServers, until: Date.now() + (d.ttl || 3600) * 800 } : null))
+    }).then((r) => (r.status === 429 ? { limit: true } : r.ok ? r.json() : null))
+      .then((d) => (d && d.limit ? d : d && Array.isArray(d.iceServers) && d.iceServers.length ? { servers: d.iceServers, until: Date.now() + (d.ttl || 3600) * 800 } : null))
       .catch(() => null)
       .then((v) => { clearTimeout(t); return v; });
   }
@@ -109,29 +109,32 @@
     const pending = new Map(); // k -> { m, at, sent }: mensajes importantes hasta que la tele confirma
     const isOpen = () => conn && conn.open;
     // Si la conexión no se abre a tiempo no se espera para siempre: se pide el servidor puente y se repite.
-    let watch = null, fails = 0, relay = null, asking = false;
+    let watch = null, fails = 0, relay = null, asking = false, noRelay = false;
+    const trying = () => h.onStatus && h.onStatus(noRelay ? 'wifi' : fails > 1 ? 'blocked' : 'connecting');
     function retry() { if (!closed) { clearTimeout(timer); timer = setTimeout(connect, 1500); } }
     function calm() { clearTimeout(watch); watch = null; }
     function stalled() {
       calm();
       if (closed || asking || isOpen()) return;
       fails++; asking = true;
-      h.onStatus && h.onStatus(fails > 1 ? 'blocked' : 'connecting');
+      trying();
       clearTimeout(timer);
       const fresh = relay && Date.now() < relay.until;
       (fresh ? Promise.resolve(relay) : fetchRelay(code)).then((v) => {
         asking = false;
         if (closed || isOpen()) return;
-        relay = v;
+        noRelay = !!(v && v.limit);
+        relay = noRelay ? null : v;
         // Los servidores se fijan al crear el Peer: hay que empezar con uno nuevo.
         const old = peer; peer = null; conn = null;
         if (old) try { old.destroy(); } catch (e) {}
+        trying();
         if (fails > 1) retry(); else connect();
       });
     }
     function connect() {
       if (closed || asking) return;
-      h.onStatus && h.onStatus(fails > 1 ? 'blocked' : 'connecting');
+      trying();
       if (!watch) watch = setTimeout(stalled, relay ? 15000 : 6000);
       if (!peer || peer.destroyed) {
         const p = peer = new Peer(peerOpts(relay && relay.servers));
@@ -157,7 +160,7 @@
       // reconexión justo cuando la nueva estaba abriéndose y se perdían pulsaciones.
       c.on('open', () => {
         if (c !== conn) return;
-        opened = true; calm(); fails = 0;
+        opened = true; calm(); fails = 0; noRelay = false;
         lastIn = Date.now();
         h.onStatus && h.onStatus('open');
         h.onOpen && h.onOpen();

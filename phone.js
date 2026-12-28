@@ -674,7 +674,7 @@
       '<button data-cmd="skip">Saltar</button><button data-cmd="end" class="ghost">Terminar</button></div>';
   }
   function statusBanner() {
-    const t = { connecting: 'Conectando con la tele…', lost: 'Se ha perdido la conexión. Reconectando…', blocked: 'No consigo conectar con la tele. Sigo intentándolo… Mientras tanto, prueba a conectar este móvil al mismo wifi que la tele y a quitar la VPN si usas una.', noroom: 'No encuentro esa sala. ¿Está la tele encendida con el código ' + esc(code) + '?', full: 'La sala está llena (máximo 8 concursantes).' }[status];
+    const t = { connecting: 'Conectando con la tele…', lost: 'Se ha perdido la conexión. Reconectando…', blocked: 'No consigo conectar con la tele. Sigo intentándolo… Mientras tanto, prueba a conectar este móvil al mismo wifi que la tele y a quitar la VPN si usas una.', wifi: 'Ahora mismo no se puede entrar con datos móviles. Conecta este móvil a la misma red wifi que la tele y entrarás automáticamente.', noroom: 'No encuentro esa sala. ¿Está la tele encendida con el código ' + esc(code) + '?', full: 'La sala está llena (máximo 8 concursantes).' }[status];
     return t && (status !== 'connecting' || !S) ? '<div class="banner' + (status === 'connecting' ? '' : ' warn') + '">' + t + '</div>' : '';
   }
   function head() {

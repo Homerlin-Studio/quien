@@ -3,7 +3,7 @@
 // Secretos: CLOUDFLARE_TURN_KEY_ID y CLOUDFLARE_TURN_KEY_SECRET (entorno o Vault).
 import { admin, json, preflight, secret } from '../_shared/util.ts';
 
-const TTL = 6 * 3600; // una partida larga cabe de sobra
+const TTL = 3 * 3600; // si la partida dura más, el móvil pide otra clave al reconectar
 
 Deno.serve(async (req) => {
   const pre = preflight(req); if (pre) return pre;
@@ -27,7 +27,9 @@ Deno.serve(async (req) => {
   const d = r && r.ok ? await r.json().catch(() => null) : null;
   if (!d?.iceServers) { console.error('turn', r?.status); return json({ error: 'puente' }, 502); }
 
-  // Limpieza de peticiones antiguas: no se guardan más de dos días.
-  await db.from('relay_requests').delete().lt('at', new Date(Date.now() - 2 * 86400e3).toISOString());
+  // Limpieza: los intentos fallidos (con la IP cifrada) duran dos días; las claves dadas, lo que cuenta el límite mensual.
+  const ago = (days: number) => new Date(Date.now() - days * 86400e3).toISOString();
+  await db.from('relay_requests').delete().eq('granted', false).lt('at', ago(2));
+  await db.from('relay_requests').delete().lt('at', ago(32));
   return json({ iceServers: d.iceServers, ttl: TTL });
 });

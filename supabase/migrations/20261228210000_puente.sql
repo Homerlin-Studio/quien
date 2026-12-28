@@ -28,17 +28,21 @@ begin
   return true;
 end $$;
 
--- ok | sin_sala | limite. Máximos: 60 claves por sala y hora, 30 fallos por IP y hora, 3000 claves al día en total.
+-- ok | sin_sala | limite.
+-- CORTE PARA NO PAGAR NUNCA: el tramo gratuito de Cloudflare son 1.000 GB al mes. Se dan como mucho 900 claves
+-- cada 31 días (cada clave sirve a un móvil durante 3 horas), así que aunque cada una gastase 1 GB, muchísimo más
+-- que una partida, no se saldría del tramo gratuito. Después el puente deja de darse y el móvil pide usar el wifi.
+-- Además: 20 claves por sala y hora, y 30 intentos fallidos por IP y hora.
 create or replace function public.relay_allow(p_code text, p_ip text) returns text
 language plpgsql security definer set search_path = public as $$
 declare h text := public._hash('puente:' || coalesce(p_ip, '')); r text := 'ok';
 begin
   perform pg_advisory_xact_lock(hashtext('puente'));
-  if (select count(*) from relay_requests where ip_hash = h and not granted and at > now() - interval '1 hour') >= 30
-    or (select count(*) from relay_requests where code = p_code and granted and at > now() - interval '1 hour') >= 60
-    or (select count(*) from relay_requests where granted and at > now() - interval '1 day') >= 3000 then return 'limite'; end if;
+  if (select count(*) from relay_requests where granted and at > now() - interval '31 days') >= 900
+    or (select count(*) from relay_requests where code = p_code and granted and at > now() - interval '1 hour') >= 20
+    or (select count(*) from relay_requests where ip_hash = h and not granted and at > now() - interval '1 hour') >= 30 then return 'limite'; end if;
   if not exists (select 1 from tv_rooms where code = p_code and seen_at > now() - interval '2 hours') then r := 'sin_sala'; end if;
-  insert into relay_requests (code, ip_hash, granted) values (left(p_code, 4), h, r = 'ok');
+  insert into relay_requests (code, ip_hash, granted) values (left(p_code, 4), case when r = 'ok' then '' else h end, r = 'ok');
   return r;
 end $$;
 
