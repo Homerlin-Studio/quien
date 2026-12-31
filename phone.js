@@ -16,7 +16,7 @@
 
   let editName = false; // el jugador está corrigiendo su nombre en la sala
   let lastHtml = '', net = null, S = null, status = 'idle', joined = false, deadline = 0, total = 1;
-  let touchAt = 0, repaintLater = false; // toque en curso sobre un botón (ver render)
+  let touchAt = 0, repaintLater = false, repaintT = null; // toque en curso sobre un botón (ver render)
   let finalAt = 0;
   let pickRival = null, betOn = null, betAmt = 50; // elecciones locales antes de enviar
 
@@ -42,7 +42,18 @@
   addEventListener('unhandledrejection', (e) => dg('error', { msg: errName(e.reason) }));
   document.addEventListener('visibilitychange', () => dg(document.hidden ? 'oculta' : 'visible', { phase: S && S.phase }));
   // Pulsaciones y decisiones: se reenvían hasta que la tele confirma que las ha recibido.
-  function sure(m) { if (net) { if (net.sendSure) net.sendSure(m); else net.send(m); } }
+  function sure(m, done, ttl) { if (net) net.sendSure(m, done, ttl); }
+  // Pulsación de juego (respuesta, voto, pulsador…): se enciende al tocar y queda como «Enviando…» hasta que la tele
+  // la da por buena. Lleva la pantalla en la que se hizo (pk) para que, si llega tarde, no cuente en la siguiente.
+  let tap = null; // { pk, c, acked }
+  const tapped = () => (tap && S && tap.pk === S.pk ? tap.c : null);
+  function press(m, c) {
+    if (!S || S.pk == null) { sure(m); return; }
+    const mine = tap = { pk: S.pk, c, acked: false };
+    sure(Object.assign({ pk: S.pk }, m), (ok) => { if (ok) mine.acked = true; else if (tap === mine) untap(); }, 25000);
+  }
+  function untap() { tap = null; lastHtml = ''; render(); }
+  const timeUp = () => S.phase === 'question' && !!S.q && !S.paused && Date.now() >= deadline;
 
   // ---------- Selfie ----------
   // Abre la cámara frontal (o la galería), recorta al centro y lo reduce a 160x160 en JPEG (~8 KB).
@@ -505,6 +516,8 @@
   // Quien llega con el concurso empezado espera aquí: entra solo cuando la tele vuelve a la sala.
   setInterval(() => { if (status === 'closed') sendJoin(); }, 5000);
 
+  let whoAt = 0, buzzLate = false;
+  const counted = () => { const c = S.phase === 'question' ? S.q && S.q.choice : S.phase === 'vote' ? S.vote && S.vote.chosen : S.phase === 'humPlay' ? S.hum && S.hum.answer : S.phase === 'dibPlay' ? S.dib && S.dib.answer : null; return c !== null && c !== undefined; };
   function connect() {
     joined = true;
     if (net) net.close();
@@ -515,6 +528,8 @@
         dg('dispositivo', { ua: UA, secure: window.isSecureContext, proto: location.protocol, standalone: !!(navigator.standalone || (window.matchMedia && matchMedia('(display-mode: standalone)').matches)), size: innerWidth + 'x' + innerHeight, mic: !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia), motion: typeof DeviceMotionEvent !== 'undefined' ? (DeviceMotionEvent.requestPermission ? 'permiso' : 'sí') : 'no' });
         while (dgQ.length) net.send(dgQ.shift());
       },
+      // La tele no nos tiene apuntados aunque el canal esté abierto: entrar otra vez.
+      onWho() { if (status === 'open' && Date.now() - whoAt > 1200) { whoAt = Date.now(); sendJoin(); } },
       onMessage(m) {
         if (m.t === 'closed') { S = null; status = 'closed'; render(); return; }
         if (m.t === 'kicked') {
@@ -528,6 +543,9 @@
         if (m.t === 'quake') { if (pul && !pul.done) { pul.vx += m.x; pul.vy += m.y; buzz(250); } return; }
         if (m.t !== 'state') return;
         const prev = S; S = m;
+        buzzLate = S.phase === 'buzzAnswer' && !(S.bz && S.bz.isBuzzer) && (prev && prev.phase === 'buzzAnswer' ? buzzLate : !!tap && !!prev && prev.phase === 'buzz' && tap.pk === prev.pk);
+        // La tele la recibió pero no la ha contado: se apaga para no dar por buena una respuesta que no lo es.
+        if (tap && (tap.pk !== S.pk || (tap.acked && !counted()))) { tap = null; lastHtml = ''; }
         if (status === 'closed' || status === 'full') status = 'open';
         paintKick();
         if (S.phase === 'final' && (!prev || prev.phase !== 'final')) {
@@ -672,11 +690,11 @@
         '<button class="dib-act" data-dibundo="1">↶ Deshacer</button><button class="dib-act" data-dibclear="1">🗑️ Borrar</button></div></div></section>';
     }
     if (ph === 'dibPrep') return wait('Atento', dn + ' va a dibujar algo. Mira la tele y adivina qué es.');
-    const done = D.answer != null;
+    const sel = D.answer != null ? D.answer : tapped(), done = sel != null;
     return '<section class="pad" style="--lc:#ffd23f"><div class="pad-head"><span class="lvl">¿Qué dibuja ' + dn + '?</span>' + tbar + '</div>' +
       '<div class="pad-grid n' + D.n + '">' + Array.from({ length: D.n }, (_, i) =>
-        '<button class="pad-btn' + (done && D.answer === i ? ' on' : '') + (done && D.answer !== i ? ' off' : '') + '" data-dib="' + i + '" style="--oc:' + OPT_COLORS[i] + '"' + (done || S.paused ? ' disabled' : '') + '>' + LETTERS[i] + '</button>').join('') +
-      '</div><p class="sent">' + (done ? 'Respuesta enviada' : 'Mira el dibujo y las opciones en la tele. Fallar resta 50.') + '</p></section>';
+        '<button class="pad-btn' + (done && sel === i ? ' on' : '') + (done && sel !== i ? ' off' : '') + '" data-dib="' + i + '" style="--oc:' + OPT_COLORS[i] + '"' + (done || S.paused ? ' disabled' : '') + '>' + LETTERS[i] + '</button>').join('') +
+      '</div><p class="sent">' + (D.answer != null ? 'Respuesta enviada' : done ? 'Enviando…' : 'Mira el dibujo y las opciones en la tele. Fallar resta 50.') + '</p></section>';
   }
 
   // ---------- Piezas ----------
@@ -758,22 +776,22 @@
     } else if (ph === 'intro') {
       body = '<section class="block center"><div class="kicker">Ronda ' + (S.roundNo || S.round) + ' de ' + (S.roundsTotal || 5) + '</div><h2 class="huge">' + esc(S.roundName) + '</h2><p>' + esc(S.rule) + '</p></section>';
     } else if (ph === 'vote') {
-      const v = S.vote;
+      const v = S.vote, sel = v.chosen || tapped();
       body = '<section class="block"><div class="kicker">' + esc(S.cat) + '</div><h2 class="huge">¿Quién acertará?</h2>' + tbar + '<div class="choices">' +
-        v.options.map((o) => who(o, 'data-vote="' + esc(o.id) + '"' + (v.chosen ? ' disabled' : ''), v.chosen === o.id)).join('') + '</div>' +
-        (v.chosen ? '<p class="sent">Voto enviado. Es secreto hasta el final de la pregunta.</p>' : '') + '</section>';
+        v.options.map((o) => who(o, 'data-vote="' + esc(o.id) + '"' + (sel ? ' disabled' : ''), sel === o.id)).join('') + '</div>' +
+        (sel ? '<p class="sent">' + (v.chosen ? 'Voto enviado. Es secreto hasta el final de la pregunta.' : 'Enviando…') + '</p>' : '') + '</section>';
     } else if (ph === 'question') {
       if (!S.q) {
         if (D) body = wait('Mira el duelo', esc(D.a.name) + ' contra ' + esc(D.b.name) + (D.bet ? '. Has apostado ' + D.bet.amt + ' por ' + esc(D.bet.on === D.a.id ? D.a.name : D.b.name) + '.' : '.'));
         else body = wait('Atento a la tele', 'Entras en la siguiente pregunta.');
       } else {
         // Solo los botones: la pregunta se lee en la tele.
-        const q = S.q, done = q.choice !== null && q.choice !== undefined, lv = LEVELS[q.level];
+        const q = S.q, got = q.choice !== null && q.choice !== undefined, sel = got ? q.choice : tapped(), done = sel !== null, up = !done && timeUp(), lv = LEVELS[q.level];
         bare = true;
         body = '<section class="pad" style="--lc:' + lv.color + '"><div class="pad-head"><span class="lvl">Tu panel: ' + lv.name + '</span>' + tbar + '</div>' +
           '<div class="pad-grid n' + q.n + '">' + Array.from({ length: q.n }, (_, i) =>
-            '<button class="pad-btn' + (done && q.choice === i ? ' on' : '') + (done && q.choice !== i ? ' off' : '') + '" data-ans="' + i + '" style="--oc:' + OPT_COLORS[i] + '"' + (done || S.paused ? ' disabled' : '') + '>' + LETTERS[i] + '</button>').join('') +
-          '</div>' + (done ? '<p class="sent">Respuesta enviada</p>' : '') + '</section>';
+            '<button class="pad-btn' + (done && sel === i ? ' on' : '') + (up || (done && sel !== i) ? ' off' : '') + '" data-ans="' + i + '" style="--oc:' + OPT_COLORS[i] + '"' + (done || up || S.paused ? ' disabled' : '') + '>' + LETTERS[i] + '</button>').join('') +
+          '</div>' + (done || up ? '<p class="sent">' + (got ? 'Respuesta enviada' : done ? 'Enviando…' : 'Se acabó tu tiempo') + '</p>' : '') + '</section>';
       }
     } else if (ph === 'reveal') {
       const r = S.result || {};
@@ -843,17 +861,17 @@
       if (ph === 'buzzWinner') body = wait((Z.winners || []).some((w) => w.id === me.id) ? '¡Sigues en pie! +' + Z.bonus : 'Fin del botón rojo', (Z.winners || []).map((w) => esc(w.name)).join(', ') + (Z.winners && Z.winners.length ? ' gana la ronda.' : ''));
       else if (!Z.alive && ph !== 'buzzReveal') body = wait('Eliminado', 'Mira la tele: sigue la ronda hasta que quede uno.');
       else if (ph === 'buzz') {
-        const locked = !openAt || Date.now() < openAt;
+        const locked = !openAt || Date.now() < openAt, hit = tapped() !== null;
         bare = true;
         body = '<section class="pad" style="--lc:' + lv.color + '"><div class="pad-head"><span class="lvl">Tu panel: ' + lv.name + '</span>' + tbar + '</div>' +
-          '<div class="red-wrap"><button class="red-btn' + (locked ? ' locked' : '') + '" data-buzz="1"' + (locked || S.paused ? ' disabled' : '') + '><span>' + (locked ? 'Espera…' : '¡Pulsa!') + '</span></button></div>' +
-          '<p class="sent">' + (locked ? 'Lee tu pregunta en la tele. El pulsador se abre en un momento.' : 'Pulsa solo si sabes la respuesta: si fallas, quedas eliminado.') + '</p></section>';
+          '<div class="red-wrap"><button class="red-btn' + (locked ? ' locked' : '') + (hit ? ' pressed' : '') + '" data-buzz="1"' + (locked || hit || S.paused ? ' disabled' : '') + '><span>' + (locked ? 'Espera…' : '¡Pulsa!') + '</span></button></div>' +
+          '<p class="sent">' + (hit ? 'Enviando…' : locked ? 'Lee tu pregunta en la tele. El pulsador se abre en un momento.' : 'Pulsa solo si sabes la respuesta: si fallas, quedas eliminado.') + '</p></section>';
       } else if (ph === 'buzzAnswer') {
         if (Z.isBuzzer) {
           bare = true;
           body = '<section class="pad" style="--lc:' + lv.color + '"><div class="pad-head"><span class="lvl">¡Respondes tú! · ' + lv.name + '</span>' + tbar + '</div>' +
-            '<div class="pad-grid n' + Z.n + '">' + Array.from({ length: Z.n }, (_, i) => '<button class="pad-btn" data-ans="' + i + '" style="--oc:' + OPT_COLORS[i] + '">' + LETTERS[i] + '</button>').join('') + '</div></section>';
-        } else body = wait('Responde ' + esc(Z.buzzer ? Z.buzzer.name : ''), 'Si falla, queda eliminado.');
+            '<div class="pad-grid n' + Z.n + '">' + Array.from({ length: Z.n }, (_, i) => '<button class="pad-btn' + (tapped() === null ? '' : tapped() === i ? ' on' : ' off') + '" data-ans="' + i + '" style="--oc:' + OPT_COLORS[i] + '"' + (tapped() !== null || S.paused ? ' disabled' : '') + '>' + LETTERS[i] + '</button>').join('') + '</div></section>';
+        } else body = wait('Responde ' + esc(Z.buzzer ? Z.buzzer.name : ''), buzzLate ? 'Has pulsado, pero se te ha adelantado por muy poco.' : 'Si falla, queda eliminado.');
       } else {
         const L = Z.last || {};
         if (L.nobody) body = wait('Nadie ha pulsado', 'Siguiente pregunta.');
@@ -897,12 +915,12 @@
           '<p class="muted">Solo «na, na, na»: sin letra, sin gestos y sin decir el título. Si nadie la adivina, pierdes 100 puntos.</p></section>';
       } else if (ph === 'humPrep') body = wait('Atento', esc(H.hummer.name) + ' va a tararear una canción. Prepárate para adivinarla.');
       else {
-        const done = H.answer != null;
+        const sel = H.answer != null ? H.answer : tapped(), done = sel != null;
         bare = true;
         body = '<section class="pad" style="--lc:#ffd23f"><div class="pad-head"><span class="lvl">¿Qué canción tararea ' + esc(H.hummer.name) + '?</span>' + tbar + '</div>' +
           '<div class="pad-grid n' + H.n + '">' + Array.from({ length: H.n }, (_, i) =>
-            '<button class="pad-btn' + (done && H.answer === i ? ' on' : '') + (done && H.answer !== i ? ' off' : '') + '" data-hum="' + i + '" style="--oc:' + OPT_COLORS[i] + '"' + (done || S.paused ? ' disabled' : '') + '>' + LETTERS[i] + '</button>').join('') +
-          '</div><p class="sent">' + (done ? 'Respuesta enviada' : 'Las canciones están en la tele') + '</p></section>';
+            '<button class="pad-btn' + (done && sel === i ? ' on' : '') + (done && sel !== i ? ' off' : '') + '" data-hum="' + i + '" style="--oc:' + OPT_COLORS[i] + '"' + (done || S.paused ? ' disabled' : '') + '>' + LETTERS[i] + '</button>').join('') +
+          '</div><p class="sent">' + (H.answer != null ? 'Respuesta enviada' : done ? 'Enviando…' : 'Las canciones están en la tele') + '</p></section>';
       }
     } else if (voiceView() && !mic && voiceView().pending) {
       const VV = voiceView();
@@ -992,7 +1010,12 @@
     const html = '<main class="ph-wrap' + (bare ? ' bare' : '') + '">' + statusBanner() + (bare ? '' : head()) + body + hostBar() + '</main>';
     if (html !== lastHtml) {
       // Con el dedo encima de un botón no se repinta: si el botón desaparece bajo el dedo, la tablet anula el toque.
-      if (touchAt && Date.now() - touchAt < 1500) { repaintLater = true; return; }
+      if (touchAt && Date.now() - touchAt < 1500) {
+        repaintLater = true;
+        // Por si el navegador no avisa de que se levantó el dedo: no quedarse con la pantalla anterior.
+        clearTimeout(repaintT); repaintT = setTimeout(() => { if (repaintLater) { touchAt = 0; repaintLater = false; render(); } }, 1600);
+        return;
+      }
       lastHtml = html; app.innerHTML = html;
     }
     dibMount();
@@ -1008,6 +1031,9 @@
     el.parentElement.classList.toggle('hurry', f < 0.3);
   }
   setInterval(paintBar, 150);
+  // Al acabar su tiempo se apagan los botones: antes seguían encendiéndose y la tele ya no contaba la respuesta.
+  let upFor = 0;
+  setInterval(() => { if (S && timeUp()) { if (!upFor) { upFor = 1; render(); } } else upFor = 0; }, 100);
 
 
   app.addEventListener('pointerdown', (e) => { if (e.target.closest('button')) touchAt = Date.now(); }, true);
@@ -1017,7 +1043,7 @@
   // Los pulsadores de juego (A/B/C/D, pulsador, tarareo) responden al tocar, no al soltar:
   // en tablet un dedo que se desliza un poco o una pulsación larga anulaba el «click» y la
   // respuesta no llegaba a la tele.
-  const FAST = '[data-ans],[data-buzz],[data-hum]';
+  const FAST = '[data-ans],[data-buzz],[data-hum],[data-dib]';
   let fastAt = 0, fastKey = '';
   app.addEventListener('pointerdown', (e) => {
     if (e.pointerType === 'mouse' && e.button !== 0) return;
@@ -1028,7 +1054,7 @@
     act(b);
   });
   app.addEventListener('contextmenu', (e) => { if (e.target.closest(FAST)) e.preventDefault(); });
-  function keyOf(b) { const d = b.dataset; return d.ans != null ? 'a' + d.ans : d.buzz != null ? 'b' : 'h' + d.hum; }
+  function keyOf(b) { const d = b.dataset; return d.ans != null ? 'a' + d.ans : d.buzz != null ? 'b' : d.dib != null ? 'd' + d.dib : 'h' + d.hum; }
   app.addEventListener('click', (e) => {
     const b = e.target.closest('button');
     if (!b || b.disabled) return;
@@ -1038,8 +1064,8 @@
   function act(b) {
     const d = b.dataset;
     if (d.kick) { kickAsk = null; kickBox.hidden = false; paintKick(); }
-    else if (d.ans != null) { sure({ t: 'answer', choice: Number(d.ans) }); buzz(30); b.classList.add('on'); app.querySelectorAll('[data-ans]').forEach((x) => { x.disabled = true; if (x !== b) x.classList.add('off'); }); }
-    else if (d.vote) { sure({ t: 'vote', target: d.vote }); buzz(30); b.classList.add('on'); app.querySelectorAll('[data-vote]').forEach((x) => x.disabled = true); }
+    else if (d.ans != null) { if (timeUp()) { render(); return; } press({ t: 'answer', choice: Number(d.ans), left: S.phase === 'question' ? deadline - Date.now() : undefined }, Number(d.ans)); buzz(30); b.classList.add('on'); app.querySelectorAll('[data-ans]').forEach((x) => { x.disabled = true; if (x !== b) x.classList.add('off'); }); }
+    else if (d.vote) { press({ t: 'vote', target: d.vote }, d.vote); buzz(30); b.classList.add('on'); app.querySelectorAll('[data-vote]').forEach((x) => x.disabled = true); }
     else if (d.rival) { pickRival = d.rival; render(); }
     else if (d.back) { pickRival = null; render(); }
     else if (d.cat) { sure({ t: 'duelPick', rival: pickRival, cat: d.cat }); buzz(30); }
@@ -1070,17 +1096,17 @@
     else if (d.level) { sure({ t: 'level', level: d.level }); profile.level = d.level; save(); }
     else if (d.sense) { b.disabled = true; sensorsOn().then((ok) => { senseAt = Date.now(); sure({ t: 'senseReady', ok }); lastHtml = ''; render(); }); }
     else if (d.risacam) risaCam();
-    else if (d.buzz) { if (Date.now() >= openAt) { sure({ t: 'buzz' }); buzz(120); b.disabled = true; b.classList.add('pressed'); } }
+    else if (d.buzz) { if (Date.now() >= openAt) { press({ t: 'buzz' }, 1); buzz(120); b.disabled = true; b.classList.add('pressed'); } }
     else if (d.mic) { micOn().then((ok) => { if (ok && S && S.phase === 'karaPrep') { readySent = S.kara.singer.id + S.kara.song; sure({ t: 'karaReady', ok: true }); } render(); }); }
     else if (d.cue) { b.disabled = true; sure({ t: 'cue' }); }
     else if (d.nomic) sure({ t: 'karaReady', ok: false });
     else if (d.vmic) { b.disabled = true; micOn().then((ok) => { if (S) { micSentFor = S.round + ':' + (S.mic ? S.mic.kind : ''); if (ok) lateAt = Date.now(); sure({ t: 'micReady', ok }); } lastHtml = ''; render(); }); }
-    else if (d.dib != null) { sure({ t: 'dibA', c: Number(d.dib) }); buzz(30); b.classList.add('on'); app.querySelectorAll('[data-dib]').forEach((x) => { x.disabled = true; if (x !== b) x.classList.add('off'); }); }
+    else if (d.dib != null) { press({ t: 'dibA', c: Number(d.dib) }, Number(d.dib)); buzz(30); b.classList.add('on'); app.querySelectorAll('[data-dib]').forEach((x) => { x.disabled = true; if (x !== b) x.classList.add('off'); }); }
     else if (d.dibc != null) { dibTool.c = Number(d.dibc); lastHtml = ''; render(); }
     else if (d.dibw != null) { dibTool.w = Number(d.dibw); lastHtml = ''; render(); }
     else if (d.dibundo) dibUndo();
     else if (d.dibclear) dibClear();
-    else if (d.hum != null) { sure({ t: 'hum', c: Number(d.hum) }); buzz(30); b.classList.add('on'); app.querySelectorAll('[data-hum]').forEach((x) => { x.disabled = true; if (x !== b) x.classList.add('off'); }); }
+    else if (d.hum != null) { press({ t: 'hum', c: Number(d.hum) }, Number(d.hum)); buzz(30); b.classList.add('on'); app.querySelectorAll('[data-hum]').forEach((x) => { x.disabled = true; if (x !== b) x.classList.add('off'); }); }
   }
 
   let kicked = null;

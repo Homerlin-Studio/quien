@@ -92,7 +92,7 @@
         if (kind === 'taken') { room.close(); code = newCode(); openRoom(); render(); }
         else { G.netError = true; render(); }
       },
-      onMessage, onLeave, onCall: risaCall
+      onMessage, onLeave, onCall: risaCall, knows: (cid) => !!byCid(cid)
     });
   }
   // Avisa al servidor de que esta sala está abierta: solo así da el servidor puente a los móviles que lo necesiten.
@@ -214,6 +214,9 @@
     }
     const p = byCid(cid);
     if (!p) return;
+    // Pulsación hecha en una pantalla que ya pasó (llegó tarde o se reenvió): no puede contar para la siguiente.
+    if (m.pk != null && m.pk !== G.pk) { ignored(p, m, 'pantalla pasada'); return; }
+    const pk = G.pk;
     const D = G.duel, B = G.board, K = G.kara;
     if (m.t === 'answer' && G.phase === 'buzzAnswer') { if (G.buzz && p.id === G.buzz.buzzer && !G.paused) buzzJudge(m.choice); }
     else if (m.t === 'buzz') onBuzz(p);
@@ -230,7 +233,7 @@
     else if (m.t === 'notaDone') notaDone(p, m);
     else if (m.t === 'asc') { const S = G.asc; if (S && G.phase === 'ascPlay' && m.take === S.take && p.id === S.cur) S.pos[p.id] = { x: +m.x || 0, y: +m.y || 0, b: !!m.b, v: !!m.v, at: performance.now() }; }
     else if (m.t === 'ascDone') ascDone(p, m);
-    else if (m.t === 'answer') answer(p, m.choice);
+    else if (m.t === 'answer') answer(p, m.choice, m.left);
     else if (m.t === 'vote') vote(p, m.target);
     else if (m.t === 'pic') { p.pic = okPic(m.pic); render(); }
     else if (m.t === 'name' && G.phase === 'lobby') { const n = String(m.name || '').trim().slice(0, 14); if (n) { p.name = n; render(); sync(); } }
@@ -250,6 +253,18 @@
     else if (m.t && m.t.startsWith('risa')) risaMessage(p, m);
     else if (m.t && m.t.startsWith('dib')) dibMessage(p, m);
     else if (K && p.id === K.singer) karaMessage(m);
+    if (PRESS.includes(m.t) && G.pk === pk && !counted(p)) ignored(p, m, G.paused ? 'en pausa' : 'no cuenta');
+  }
+  // Pulsaciones de juego. Si la tele no da por buena una, se lo dice al móvil para que no la deje encendida.
+  const PRESS = ['answer', 'buzz', 'hum', 'dibA', 'vote'];
+  function counted(p) {
+    const ph = G.phase;
+    return ph === 'question' ? p.answer !== null : ph === 'vote' ? !!p.vote : ph === 'humPlay' ? !!(G.hum && G.hum.answers[p.id]) : ph === 'dibPlay' ? !!(G.dib && G.dib.answers[p.id]) : false;
+  }
+  function ignored(p, m, why) {
+    const L = G.phase === 'question' && G.cur && G.cur.levels[levelFor(p)];
+    diag(pdev(p), 'pulsacionIgnorada', { t: m.t, why, phase: G.phase, left: m.left, tele: L ? L.deadline - Date.now() : null });
+    if (p.cid) room.send(p.cid, view(p));
   }
 
   function onLeave(cid) {
@@ -369,6 +384,7 @@
   // ---------- Reloj de fases ----------
   function setPhase(phase, ms, onEnd) {
     diagPhase(phase);
+    G.pk = (G.pk || 0) + 1; // identifica cada pantalla: el móvil la devuelve con su pulsación
     G.phase = phase; G.phaseDur = ms || 0; G.phaseEnd = ms ? Date.now() + ms : 0; G.onEnd = onEnd || null;
     focusIndex = 0; soundFor(phase); render(); sync();
   }
@@ -586,7 +602,7 @@
       max = Math.max(max, t);
     }
     G.cur.start = now; lastTick = 0;
-    setPhase('question', max + 300, endQuestion);
+    setPhase('question', max + ANSWER_GRACE, endQuestion);
     // El robot de pruebas responde solo: acierta más o menos 6 de cada 10.
     G.players.filter((p) => p.bot && levelFor(p)).forEach((b) => setTimeout(() => {
       const L = G.cur && G.cur.levels[levelFor(b)]; if (!L) return;
@@ -596,12 +612,17 @@
 
   function levelFor(p) { return G.cur && G.cur.parts.includes(p.id) && G.cur.levels[p.level] ? p.level : null; }
 
-  function answer(p, choice) {
+  // Margen para lo que se pulsa en el último momento y llega un poco después (wifi, tele lenta).
+  const ANSWER_GRACE = 900;
+  // left: ms que le quedaban en el móvil al pulsar. Si pulsó a tiempo, vale aunque el mensaje haya tardado.
+  function answer(p, choice, left) {
     if (G.phase !== 'question' || G.paused || p.answer !== null) return;
     const l = levelFor(p); if (!l) return;
     const L = G.cur.levels[l];
-    if (typeof choice !== 'number' || choice < 0 || choice >= L.options.length || Date.now() > L.deadline) return;
-    p.answer = choice; p.answerAt = Date.now();
+    if (typeof choice !== 'number' || choice < 0 || choice >= L.options.length) return;
+    const now = Date.now(), inTime = typeof left === 'number' && left > 0;
+    if (!inTime && now > L.deadline + ANSWER_GRACE) return;
+    p.answer = choice; p.answerAt = Math.min(now, inTime ? Math.max(G.cur.start, L.deadline - left) : L.deadline);
     A.sfx('answer');
     render(); sync(); checkAllDone();
   }
@@ -800,7 +821,8 @@
   }
   function buzzOpen() {
     const Z = G.buzz, now = Date.now();
-    const ls = LEVEL_ORDER.filter((l) => G.cur.levels[l] && aliveP().some((p) => p.level === l));
+    // Cuentan también los que están reconectando: si no, al volver su pulsador no se abriría nunca.
+    const ls = LEVEL_ORDER.filter((l) => G.cur.levels[l] && Z.alive.map(byId).some((p) => p && p.level === l));
     G.cur.open = {};
     // Si todos los que siguen en pie son del mismo nivel, el pulsador se abre al instante, sin retardo.
     const ready = ls.length > 1 ? BUZZ_READY : 0;
@@ -1532,7 +1554,7 @@
   function view(p) {
     const D = G.duel, B = G.board;
     const v = {
-      t: 'state', phase: G.phase, round: G.round, paused: G.paused, code,
+      t: 'state', pk: G.pk, phase: G.phase, round: G.round, paused: G.paused, code,
       isHost: p === host(), me: { id: p.id, name: p.name, color: p.color, level: p.level, score: p.score, step: G.ladder ? G.ladder[p.id] || 0 : null },
       players: G.players.map((x) => ({ id: x.id, name: x.name, color: x.color, online: x.online, score: x.score }))
     };
