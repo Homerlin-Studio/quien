@@ -683,6 +683,8 @@ html.phone .medal-big{font-size:130px;line-height:1;margin:16px auto 0;filter:dr
 /* Móvil: cámara de «No te rías» */
 .risa-cam{position:fixed;inset:0;z-index:60;background:#070b1e;display:flex;flex-direction:column;align-items:center;gap:12px;padding:calc(12px + env(safe-area-inset-top)) 14px calc(16px + env(safe-area-inset-bottom));color:var(--ink);font-family:var(--body)}
 .risa-cam[hidden]{display:none}
+html.phone .risa-cam .big{margin:0}
+html.phone .risa-cam .big[hidden]{display:none}
 .rc-top{width:100%;display:flex;justify-content:space-between;align-items:center;gap:10px}
 .rc-top b{font-family:var(--disp);font-weight:400;font-size:26px;color:var(--gold);line-height:1.05}
 .rc-top span{font-family:var(--disp);font-size:34px}

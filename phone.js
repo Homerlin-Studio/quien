@@ -962,7 +962,7 @@
       } else if (Rr.role === 'joker') {
         if (ph === 'risaTurn') body = '<section class="block center"><div class="kicker">No te rías</div><h2 class="huge">¡Te toca hacer reír a ' + vn + '!</h2><p>Vas a apuntar la cámara de atrás de tu móvil a su cara. Busca un sitio con buena luz.</p></section>';
         else if (ph === 'risaPrep' && !(window.QLSRisa && QLSRisa.active())) body = '<section class="block center"><div class="kicker">No te rías</div><h2 class="huge">Activa la cámara</h2>' +
-          (risaFail ? '<p class="warn-t">No he podido abrir la cámara. Revisa el permiso y prueba otra vez.</p>' : '') +
+          (risaFail ? '<p class="warn-t">' + esc(QLSRisa.why || 'No he podido abrir la cámara. Prueba otra vez.') + '</p>' : '') +
           '<button class="big go" data-risacam="1"' + (risaBusy ? ' disabled' : '') + '>' + (risaBusy ? 'Preparando la cámara…' : '📷 Activar cámara') + '</button>' +
           '<p class="muted">Apunta a la cara de ' + vn + ', de frente y con buena luz. La imagen solo se ve en la tele: no se guarda en ningún sitio.</p></section>';
         else body = wait('¡Haz reír a ' + vn + '!', 'Apunta la cámara a su cara.');
