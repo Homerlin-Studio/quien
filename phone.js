@@ -767,7 +767,7 @@
         B.cells.map((c) => '<button class="mcell" data-cell="' + c.i + '"' + (c.used ? ' disabled' : '') + '>' + (c.used ? '' : c.value) + '</button>').join('') + '</div></section>';
       else body = wait('Turno de ' + esc(B.chooser.name), 'Está eligiendo casilla.');
     } else if (ph === 'surprise') {
-      body = wait(B.cell.surprise === 'double' ? '¡Puntos dobles!' : '¡Intercambio!', B.cell.surprise === 'double' ? 'Esta pregunta vale ' + B.cell.value * 2 + ' puntos.' : 'Si ' + esc(B.chooser.name) + ' acierta, podrá cambiar sus puntos con un rival.');
+      body = wait(B.cell.surprise === 'double' ? '¡Puntos dobles!' : '¡Intercambio!', B.cell.surprise === 'double' ? 'Esta pregunta vale ' + B.cell.value * 2 + ' puntos.' : 'Si ' + esc(B.chooser.name) + ' acierta, podrá cambiar sus puntos con un rival que falle.');
     } else if (ph === 'swapPick') {
       if (B.isChooser) body = '<section class="block"><div class="kicker">Intercambio</div><h2 class="huge">¿Cambias tus ' + me.score + ' puntos?</h2>' + tbar + '<div class="choices">' +
         B.swapOptions.map((o) => '<button class="choice who" data-swap="' + esc(o.id) + '" style="--pc:' + o.color + '"><span class="dot"></span>' + esc(o.name) + '<span class="right">' + o.score + '</span></button>').join('') +
