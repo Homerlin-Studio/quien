@@ -1922,7 +1922,7 @@
           : '<div class="stat-word small">' + (S.lastAllMoved ? '¡Os habéis movido todos! Nadie queda fuera' : '¡Nadie se ha movido!') + '</div>';
       } else {
         const w = S.winners.map(byId).filter(Boolean);
-        mid = '<div class="cat-label">' + (w.length === 1 ? 'Última estatua en pie' : 'Siguen en pie') + '</div><div class="cat-big' + (w.length > 1 ? ' small' : '') + '">' +
+        mid = '<div class="cat-label">' + (w.length === 1 ? 'Última estatua en pie' : 'Siguen en pie') + '</div><div class="cat-big' + (w.length > 6 ? ' small many' : w.length > 1 ? ' small' : '') + '">' +
           (w.length ? w.map((p) => '<span style="color:' + p.color + '">' + esc(p.name) + '</span>').join(' · ') : 'Nadie') + '</div>' + (S.bonus ? '<div class="kara-score">+' + S.bonus + '</div>' : '');
       }
       const fl = S.flash && S.flash.until > Date.now() ? '<div class="buzz-banner bad" style="--pc:' + S.flash.color + '"><b>' + esc(S.flash.name) + '</b> ' + S.flash.text + '</div>' : '';
@@ -1958,7 +1958,7 @@
       h = renderBuzz(ph);
     } else if (ph === 'buzzWinner') {
       const Z = G.buzz, w = Z.winners.map(byId).filter(Boolean);
-      h = topbar() + '<div class="center-stage"><div class="cat-label">' + (w.length === 1 ? 'Último en pie' : 'Siguen en pie') + '</div><div class="cat-big' + (w.length > 1 ? ' small' : '') + '">' +
+      h = topbar() + '<div class="center-stage"><div class="cat-label">' + (w.length === 1 ? 'Último en pie' : 'Siguen en pie') + '</div><div class="cat-big' + (w.length > 6 ? ' small many' : w.length > 1 ? ' small' : '') + '">' +
         (w.length ? w.map((p) => '<span style="color:' + p.color + '">' + esc(p.name) + '</span>').join(' · ') : 'Nadie') + '</div>' +
         (Z.bonus ? '<div class="kara-score">+' + Z.bonus + '</div>' : '') + '</div>' + atriles('buzzWinner');
     } else if (ph === 'ensayo') {
@@ -2082,7 +2082,7 @@
       '<h1 class="cer-t cer-a">Y el podio es…</h1>' +
       (champ ? '<h1 class="cer-t cer-b">¡<span style="color:' + champ.color + '">' + esc(champ.name) + '</span> gana el concurso!</h1>' : '') +
       '<div class="podium">' + step(1) + step(0) + step(2) + '</div>' +
-      (r.length > 3 ? '<ol class="others" start="4">' + r.slice(3).map((p, i) => '<li style="--pc:' + p.color + '"><span class="pos">' + (i + 4) + 'º</span>' + avatar(p, 'sm') + esc(p.name) + '<b>' + p.score + '</b></li>').join('') + '</ol>' : '') +
+      (r.length > 3 ? '<ol class="others" start="4">' + r.slice(3).map((p, i) => '<li style="--pc:' + p.color + '"><span class="pos">' + (i + 4) + 'º</span>' + avatar(p, 'sm') + '<span class="onm">' + esc(p.name) + '</span><b>' + p.score + '</b></li>').join('') + '</ol>' : '') +
       '<div class="cer-btns">' + buttons([{ act: 'again', label: 'Otra partida', primary: true }, { act: 'end', label: 'Volver a la sala' }]) + '</div></div>';
   }
   function confetti(after) {

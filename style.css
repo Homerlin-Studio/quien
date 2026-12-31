@@ -793,3 +793,9 @@ html.phone .dib-act{flex:1;min-height:52px;border:0;border-radius:14px;backgroun
 .dib-gallery.award.many figcaption{max-width:100%;text-align:center}
 .dib-gallery.award.many figcaption b{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .dib-gallery.award.many .dib-card:not(.win) figcaption small{font-size:18px}
+.cat-big.small.many{font-size:76px;line-height:1.15}
+.towers.n9 .tw-name,.towers.n10 .tw-name{display:block;line-height:60px;text-align:center;font-size:24px}
+.others .onm{flex:1;min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+/* Móvil: con muchos rivales, dos columnas para que quepan sin deslizar */
+html.phone .choices:has(>.who:nth-child(7)){grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+html.phone .choices:has(>.who:nth-child(7))>.choice{font-size:17px;min-height:60px;padding:8px 12px;gap:9px;min-width:0;overflow-wrap:anywhere;line-height:1.1}
