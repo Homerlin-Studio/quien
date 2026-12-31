@@ -195,7 +195,9 @@
         if ('pic' in m) p.pic = okPic(m.pic);
         if (G.phase === 'lobby') p.level = level;
       } else {
-        if (G.players.length >= 8) { room.send(cid, { t: 'full' }); return; }
+        // En la sala, quien ya se fue no ocupa sitio.
+        if (G.phase === 'lobby' && G.players.length >= QLS.MAX_PLAYERS) G.players = G.players.filter((x) => x.online);
+        if (G.players.length >= QLS.MAX_PLAYERS) { room.send(cid, { t: 'full' }); return; }
         p = { id: String(m.id || cid).slice(0, 40), cid, name, color, level, pic: okPic(m.pic), score: 0, online: true, answer: null, answerAt: 0, vote: null, last: null };
         G.players.push(p);
         if (G.ladder && G.ladder[p.id] == null) G.ladder[p.id] = 0;
@@ -1375,7 +1377,7 @@
           '<figcaption><b>' + esc(p.name) + '</b><small>' + esc(g.word) + ' · ' + (g.ok ? (g.ok === 1 ? '1 acierto' : g.ok + ' aciertos') + (win ? ' en ' + secs(g.t) + (g.ok > 1 ? ' de media' : '') : '') : 'sin aciertos') + '</small></figcaption></figure>';
       }).join('');
       return topbar() + '<div class="pulso-head">Premio al dibujo más claro: +' + DIB_BEST + '</div>' +
-        '<div class="dib-gallery award n' + list.length + '">' + cards + '</div>' + atriles(ph);
+        '<div class="dib-gallery award' + (list.length > 6 ? ' many' : '') + '">' + cards + '</div>' + atriles(ph);
     }
     const opts = '<ul class="opts">' + Db.opts.map((w, i) => {
       const st = ph === 'dibReveal' ? (i === Db.correct ? ' right' : ' wrong') : '';
@@ -1543,7 +1545,7 @@
     const ps = G.players.filter((p) => p.online || G.phase !== 'lobby');
     if (!ps.length) return '<div class="atriles empty">Aún no hay concursantes. Escanea el código con el móvil para entrar.</div>';
     const D = G.duel, B = G.board;
-    return '<div class="atriles">' + ps.map((p) => {
+    return '<div class="atriles' + (ps.length > 8 ? ' many' : '') + '">' + ps.map((p) => {
       let status = '', dim = false;
       const inQ = G.cur && G.cur.parts.includes(p.id);
       if (mode === 'question') {
@@ -1729,7 +1731,7 @@
     return '<div class="cat-label">' + kicker + '</div><div class="cat-big" style="color:' + p.color + '">' + esc(p.name) + '</div><p class="stat-sub">' + sub + '</p>';
   }
   function rankList(title, rows, cell) {
-    return topbar() + '<div class="scores pulso-res"><h1>' + title + '</h1><ol class="rank">' + rows.map((r, i) => {
+    return topbar() + '<div class="scores pulso-res"><h1>' + title + '</h1><ol class="rank' + (rows.length > 8 ? ' many' : '') + '">' + rows.map((r, i) => {
       const p = byId(r.id) || { name: '?', color: '#fff' };
       return '<li style="--pc:' + p.color + '"><span class="pos">' + (i + 1) + '</span><span class="nm">' + avatar(p, 'sm') + esc(p.name) + '</span>' + cell(r) + '</li>';
     }).join('') + '</ol></div>';
@@ -1915,12 +1917,12 @@
       const P = G.pulso, ps = P.players.map(byId).filter(Boolean);
       if (ph === 'pulsoResult') {
         const r = ps.map((p) => ({ p, r: P.scores[p.id] || { score: 0, pct: 0 } })).sort((a, b) => b.r.score - a.r.score);
-        h = topbar() + '<div class="scores pulso-res"><h1>Pulso de cirujano</h1><ol class="rank">' + r.map((x, i) =>
+        h = topbar() + '<div class="scores pulso-res"><h1>Pulso de cirujano</h1><ol class="rank' + (r.length > 8 ? ' many' : '') + '">' + r.map((x, i) =>
           '<li style="--pc:' + x.p.color + '"><span class="pos">' + (i + 1) + '</span><span class="nm">' + avatar(x.p, 'sm') + esc(x.p.name) + '</span><span class="track"><i style="width:' + Math.max(4, Math.round(100 * x.r.pct)) + '%"></i></span><span class="pts">+' + x.r.score + '</span></li>').join('') + '</ol></div>';
       } else {
         h = topbar() + '<div class="pulso-head">' + (ph === 'pulsoCal' ? 'Sujeta el móvil plano, como una bandeja… ¡ya casi!' : ph === 'pulsoEnd' ? '¡Tiempo!' : 'Mantén la bola en el centro') + '</div>' +
           (ph === 'pulsoPlay' ? '<div class="pulso-timer">' + timerBar() + '</div>' : '') +
-          '<div class="arenas n' + Math.min(ps.length, 8) + '">' + ps.map((p) => '<div class="arena" style="--pc:' + p.color + '"><canvas data-arena="' + esc(p.id) + '" width="300" height="300"></canvas><b>' + esc(p.name) + '</b></div>').join('') + '</div>';
+          '<div class="arenas n' + ps.length + '">' + ps.map((p) => '<div class="arena" style="--pc:' + p.color + '"><canvas data-arena="' + esc(p.id) + '" width="300" height="300"></canvas><b>' + esc(p.name) + '</b></div>').join('') + '</div>';
       }
     } else if (ph === 'micPrep') {
       const R = ROUNDS[G.round];
@@ -1988,7 +1990,7 @@
       const max = Math.max(1, ...r.map((p) => p.score));
       const champ = byId(G.champion);
       const title = ph === 'final' && champ ? '<h1 class="winner">' + (champ.pic ? avatar(champ, 'champ') : '') + 'Gana <span style="color:' + champ.color + '">' + esc(champ.name) + '</span></h1>' : '<h1>Marcador tras la ronda ' + roundNo() + ' de ' + order().length + '</h1>';
-      h = '<div class="scores">' + title + '<ol class="rank">' + r.map((p, i) =>
+      h = '<div class="scores">' + title + '<ol class="rank' + (r.length > 8 ? ' many' : '') + '">' + r.map((p, i) =>
         '<li style="--pc:' + p.color + '"><span class="pos">' + (i + 1) + '</span><span class="nm">' + avatar(p, 'sm') + esc(p.name) + '</span>' +
         '<span class="track"><i style="width:' + Math.max(4, Math.round(100 * p.score / max)) + '%"></i></span><span class="pts">' + p.score + '</span></li>').join('') + '</ol>' +
         (ph === 'final' ? buttons([{ act: 'again', label: 'Otra partida', primary: true }, { act: 'end', label: 'Volver a la sala' }]) : '') + '</div>';

@@ -6,7 +6,8 @@ window.QLS = {
     e: { name: 'Experto', time: 15, color: '#f0568f' }
   },
   LEVEL_ORDER: ['i', 'm', 'e'],
-  COLORS: ['#ff5a3c', '#ffd23f', '#2ad1bf', '#5b8cff', '#b46cff', '#ff7ab6', '#9be15d', '#f2f2f2'],
+  MAX_PLAYERS: 10,
+  COLORS: ['#ff5a3c', '#ffd23f', '#2ad1bf', '#5b8cff', '#b46cff', '#ff7ab6', '#9be15d', '#f2f2f2', '#c89060', '#1faa4a'],
   LETTERS: ['A', 'B', 'C', 'D'],
   // Colores de los botones de respuesta (iguales en la tele y en el móvil).
   OPT_COLORS: ['#ff4d5e', '#3d8bff', '#ffc531', '#2ad1bf'],

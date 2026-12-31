@@ -272,7 +272,7 @@ html.phone .big:active{transform:translateY(3px);box-shadow:0 2px 0 #b86a00}
 html.phone .big.go{margin-top:28px}
 html.phone .muted{color:var(--muted);font-size:15px}
 html.phone .muted a{color:var(--turq)}
-html.phone .swatches{display:grid;grid-template-columns:repeat(8,1fr);gap:8px}
+html.phone .swatches{display:grid;grid-template-columns:repeat(5,48px);justify-content:space-between;gap:12px 8px}
 html.phone .sw{aspect-ratio:1;border-radius:50%;border:0;background:var(--pc);box-shadow:0 0 0 3px rgba(255,255,255,.12)}
 html.phone .sw.on{box-shadow:0 0 0 3px var(--bg),0 0 0 6px #fff}
 html.phone .levels{display:grid;gap:10px}
@@ -453,9 +453,9 @@ html.phone .red-btn.locked{background:radial-gradient(circle at 35% 30%,#8a8fa8,
 .arenas{position:absolute;left:96px;right:96px;top:300px;bottom:40px;display:flex;flex-wrap:wrap;justify-content:center;align-content:center;gap:26px 40px}
 .arena{display:flex;flex-direction:column;align-items:center;gap:8px;font-size:30px;font-weight:900;color:var(--pc)}
 .arena canvas{width:300px;height:300px}
-.arenas.n5 .arena canvas,.arenas.n6 .arena canvas,.arenas.n7 .arena canvas,.arenas.n8 .arena canvas{width:290px;height:290px}
-.arenas.n5,.arenas.n6,.arenas.n7,.arenas.n8{gap:6px 40px}
-.arenas.n5 .arena,.arenas.n6 .arena,.arenas.n7 .arena,.arenas.n8 .arena{font-size:24px}
+.arenas.n5 .arena canvas,.arenas.n6 .arena canvas,.arenas.n7 .arena canvas,.arenas.n8 .arena canvas,.arenas.n9 .arena canvas,.arenas.n10 .arena canvas{width:290px;height:290px}
+.arenas.n5,.arenas.n6,.arenas.n7,.arenas.n8,.arenas.n9,.arenas.n10{gap:6px 40px}
+.arenas.n5 .arena,.arenas.n6 .arena,.arenas.n7 .arena,.arenas.n8 .arena,.arenas.n9 .arena,.arenas.n10 .arena{font-size:24px}
 .pulso-res h1{text-align:center}
 .pulso-res .rank .pts{white-space:nowrap}
 
@@ -767,3 +767,27 @@ html.phone .dib-w{flex:none;width:52px;height:52px;border-radius:14px;border:3px
 html.phone .dib-w i{display:block;border-radius:50%;background:#fff}
 html.phone .dib-w.on{border-color:var(--gold)}
 html.phone .dib-act{flex:1;min-height:52px;border:0;border-radius:14px;background:rgba(255,255,255,.12);color:#fff;font-weight:900;font-size:16px}
+
+/* ---------- Partidas de 9 y 10 concursantes ---------- */
+.atriles.many{gap:14px;left:60px;right:60px}
+.atriles.many .atril{padding-left:8px;padding-right:8px}
+.atriles.many .atril-name{font-size:28px}
+.atriles.many .atril-score{font-size:46px}
+.atriles.many .atril-status{font-size:22px}
+.atriles.many .atril-status small{font-size:18px}
+.atriles.many .lvl{font-size:22px;padding:6px 12px}
+.atriles.many .crown{right:-8px;font-size:16px}
+.rank.many{gap:10px;margin-bottom:20px}
+.rank.many li{font-size:36px}
+.rank.many .pos{width:56px;height:56px}
+.rank.many .track{height:38px}
+.rank.many .pts{font-size:44px}
+.rank.many .nm .ava.sm{width:46px;height:46px;font-size:24px}
+.dib-gallery.award.many{gap:16px 14px}
+.dib-gallery.award.many .dib-card{width:138px}
+.dib-gallery.award.many .dib-card.win{width:260px}
+.dib-gallery.award.many .dib-card.win canvas{width:260px;height:260px}
+.dib-gallery.award.many .dib-card:not(.win) canvas{width:130px;height:130px}
+.dib-gallery.award.many figcaption{max-width:100%;text-align:center}
+.dib-gallery.award.many figcaption b{max-width:100%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.dib-gallery.award.many .dib-card:not(.win) figcaption small{font-size:18px}
