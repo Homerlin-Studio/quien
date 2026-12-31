@@ -2,6 +2,7 @@
 // El detector (MediaPipe Face Landmarker, en vendor/mediapipe) funciona dentro del navegador del
 // móvil: la imagen no sale hacia ningún servidor. Solo viajan a la tele de la partida el nivel de
 // sonrisa y fotos pequeñas (240x180) para que todos vean la cara de la víctima.
+// Si el detector no arranca en ese móvil, la cámara se abre igual y el gracioso marca la risa con un botón.
 // La cámara vive en una capa propia fuera de #app, para que los repintados no la corten.
 window.QLSRisa = (function () {
   const BASE = new URL('vendor/mediapipe/', location.href).href;
@@ -12,6 +13,7 @@ window.QLSRisa = (function () {
   let caller = null, call = null; // vídeo en directo hacia la tele (si la red lo permite)
   const diag = (kind, detail) => { if (send) send({ t: 'diag', kind, detail }); };
   let VV = null, FS = null, OPTS = null, detErr = 0, cpuTried = false;
+  let manual = false, manualReady = false, why = '', slow = 0; // manual: sin detector, decide el gracioso con un botón
 
   // ---------- Capa de la cámara ----------
   const box = document.createElement('div');
@@ -19,18 +21,30 @@ window.QLSRisa = (function () {
   box.innerHTML = '<div class="rc-top"><b id="rcTitle"></b><span id="rcTime"></span></div>' +
     '<div class="rc-view"><video playsinline muted autoplay></video><div class="rc-face" id="rcFace">Buscando la cara…</div></div>' +
     '<div class="rc-meter"><i id="rcLvl"></i><span></span></div><p class="rc-msg" id="rcMsg"></p>' +
+    '<button type="button" class="big go" id="rcHand" hidden></button>' +
     '<div class="rc-btns"><button type="button" id="rcFlip">🔄 Cambiar cámara</button></div>';
   document.body.appendChild(box);
   const video = box.querySelector('video'), $ = (id) => document.getElementById(id);
   const cv = document.createElement('canvas'); cv.width = 240; cv.height = 180;
   $('rcFlip').addEventListener('click', () => { facing = facing === 'user' ? 'environment' : 'user'; camOn().catch(() => {}); });
+  // Botón del modo manual: primero «empezar», después «¡Se ha reído!».
+  $('rcHand').addEventListener('click', () => {
+    if (!manual || paused) return;
+    if (phase === 'risaPrep') manualReady = true;
+    else if (phase === 'risaPlay' && laughed == null) laughed = snap() || '';
+    tick();
+  });
 
   // ---------- Detector ----------
+  // Los iPhone con iOS anterior al 16.4 no admiten WebAssembly SIMD, que la versión nueva de MediaPipe exige.
+  // Para ellos está vendor/mediapipe/legacy (0.10.21, la última 0.10 estable, con su versión sin SIMD).
+  const SIMD = (() => { try { return WebAssembly.validate(new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0, 1, 5, 1, 96, 0, 1, 123, 3, 2, 1, 0, 10, 10, 1, 8, 0, 65, 0, 253, 15, 253, 98, 11])); } catch (e) { return false; } })();
   function load() {
     if (loading) return loading;
     loading = (async () => {
-      const V = await import(BASE + 'vision_bundle.mjs');
-      const files = await V.FilesetResolver.forVisionTasks(BASE.replace(/\/$/, ''));
+      const LIB = SIMD ? BASE : BASE + 'legacy/';
+      const V = await import(LIB + 'vision_bundle.mjs');
+      const files = await V.FilesetResolver.forVisionTasks(LIB.replace(/\/$/, ''));
       const opts = (delegate) => ({ baseOptions: { modelAssetPath: BASE + 'face_landmarker.task', delegate }, runningMode: 'VIDEO', numFaces: 1, outputFaceBlendshapes: true });
       // En iPhone/iPad el modo GPU a veces «carga» pero luego no detecta nada: allí se usa la CPU.
       const ios = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
@@ -86,13 +100,26 @@ window.QLSRisa = (function () {
   async function begin(t, sender, selfie, videoCall) {
     take = t; send = sender; caller = videoCall || null; facing = selfie ? 'user' : 'environment';
     base = []; laughed = null; over = 0; faceSince = 0; params();
-    try {
-      await Promise.all([camOn(), load()]);
-    } catch (e) { diag('camara', { ok: false, err: e ? (e.name || 'Error') + ': ' + String(e.message || '').slice(0, 160) : null }); stop(); return false; }
-    diag('camara', { ok: true, w: video.videoWidth, h: video.videoHeight, call: !!call, cpu: cpuTried || /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1) });
+    manual = false; manualReady = false; why = ''; face = false; smile = 0;
+    // La cámara no espera al detector: se ve al momento y, si el detector falla o tarda, se sigue a mano.
+    const goManual = (reason) => { if (take !== t || manual || lm) return; manual = true; diag('manual', { why: reason, simd: SIMD }); };
+    load().catch((e) => goManual(errText(e)));
+    setTimeout(() => goManual('lento'), 12000);
+    try { await camOn(); }
+    catch (e) { diag('camara', { ok: false, err: errText(e) }); why = camWhy(e); if (take === t) stop(); return false; }
+    if (take !== t) { if (take == null) camOff(); return false; } // el turno terminó mientras se pedía el permiso
+    diag('camara', { ok: true, simd: SIMD, w: video.videoWidth, h: video.videoHeight, call: !!call, cpu: cpuTried || /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1) });
     box.hidden = false;
     if (!raf) raf = requestAnimationFrame(loop);
     return true;
+  }
+  const errText = (e) => e ? (e.name || 'Error') + ': ' + String(e.message || '').slice(0, 160) : 'Error';
+  function camWhy(e) {
+    const n = e && e.name;
+    if (n === 'NotAllowedError' || n === 'SecurityError') return 'El navegador ha bloqueado la cámara. Toca el icono que hay junto a la dirección, permite la cámara para esta página y prueba otra vez.';
+    if (n === 'NotFoundError' || n === 'OverconstrainedError') return 'Este móvil no encuentra ninguna cámara.';
+    if (n === 'NotReadableError' || n === 'AbortError') return 'Otra aplicación está usando la cámara. Ciérrala y prueba otra vez.';
+    return 'No he podido abrir la cámara. Recarga la página y prueba otra vez.';
   }
   function stop() {
     take = null; camOff(); box.hidden = true;
@@ -128,16 +155,22 @@ window.QLSRisa = (function () {
   function loop(now) {
     raf = requestAnimationFrame(loop);
     outDraw(now);
-    if (!stream || video.readyState < 2 || now - lastDet < 70) return;
+    if (!stream || video.readyState < 2 || now - lastDet < 70 + slow) return;
     lastDet = now;
     // Aunque el detector falle, las fotos siguen llegando a la tele (tick), para que se vea la imagen.
-    if (!lm) { tick(); return; }
+    if (!lm || manual) { tick(); return; }
     let r = null;
-    try { r = lm.detectForVideo(video, now); detErr = 0; }
+    const t0 = performance.now();
+    try {
+      r = lm.detectForVideo(video, now); detErr = 0;
+      // En móviles lentos se deja un respiro entre análisis para que la imagen no se congele.
+      const ms = performance.now() - t0; slow = ms > 70 ? Math.min(400, ms * 1.4) : 0;
+    }
     catch (e) {
       // Si el detector falla una y otra vez (GPU que no funciona), se rehace con la CPU una vez.
       if (detErr === 0) diag('detector', { err: e ? (e.name || 'Error') + ': ' + String(e.message || '').slice(0, 160) : null });
       if (++detErr === 15 && !cpuTried && VV) { cpuTried = true; const old = lm; lm = null; VV.FaceLandmarker.createFromOptions(FS, OPTS('CPU')).then((x) => { lm = x; try { old.close(); } catch (z) {} }).catch(() => { lm = old; }); }
+      if (detErr >= 60 && !manual && lm) { manual = true; diag('manual', { why: 'detector' }); }
       tick(); return;
     }
     const cats = r && r.faceBlendshapes && r.faceBlendshapes[0] && r.faceBlendshapes[0].categories;
@@ -163,10 +196,15 @@ window.QLSRisa = (function () {
   function tick() {
     const now = Date.now();
     const faceEl = $('rcFace');
-    faceEl.textContent = face ? '✓ Cara detectada' : 'No veo la cara: apunta de frente';
-    faceEl.classList.toggle('ok', face);
+    faceEl.textContent = manual ? 'Tú decides si se ríe' : face ? '✓ Cara detectada' : lm ? 'No veo la cara: apunta de frente' : 'Preparando el detector…';
+    faceEl.classList.toggle('ok', face || manual);
+    const hand = $('rcHand');
+    hand.hidden = !manual || phase === 'risaCount';
+    hand.disabled = paused || (phase === 'risaPrep' ? manualReady : laughed != null);
+    const ht = phase === 'risaPlay' ? '😂 ¡Se ha reído!' : '▶️ Ya le veo la cara: ¡empezar!';
+    if (hand.textContent !== ht) hand.textContent = ht;
     if (paused || !send) return;
-    if (phase === 'risaPrep' && faceSince && now - faceSince > 800 && now - lastReady > 1000) { lastReady = now; send({ t: 'risaReady', take }); }
+    if (phase === 'risaPrep' && (manual ? manualReady : faceSince && now - faceSince > 800) && now - lastReady > 1000) { lastReady = now; send({ t: 'risaReady', take }); }
     if (phase === 'risaCount' && face) base.push(smile);
     if (phase === 'risaPlay') {
       if (!thr || base.length) {
@@ -183,7 +221,7 @@ window.QLSRisa = (function () {
     }
     if ((phase === 'risaPlay' || phase === 'risaCount') && now - lastLvl > 200) {
       lastLvl = now;
-      const m = { t: 'risaLvl', take, v: Math.min(1, smile / (thr || 0.5) * 0.6), face };
+      const m = { t: 'risaLvl', take, v: Math.min(1, smile / (thr || 0.5) * 0.6), face: face || manual };
       if (now - lastPic > (call && call.open ? 1000 : 400)) { lastPic = now; const p = snap(); if (p && p.length < 58000) m.pic = p; }
       send(m);
     }
@@ -202,8 +240,8 @@ window.QLSRisa = (function () {
     const v = R.victim ? R.victim.name : '';
     $('rcTitle').textContent = S.phase === 'risaPlay' ? '¡Haz reír a ' + v + '!' : S.phase === 'risaCount' ? '¡Prepárate!' : 'Apunta a la cara de ' + v;
     $('rcMsg').textContent = S.phase === 'risaPrep' ? (face ? 'Perfecto, mantén la cara en el centro…' : 'Que se vea toda su cara, de frente y con luz.')
-      : S.phase === 'risaCount' ? v + ': ¡cara seria!' : 'Que no salga de la imagen. Si sonríe, ¡ganas!';
+      : S.phase === 'risaCount' ? v + ': ¡cara seria!' : manual ? 'Si se ríe, pulsa el botón. ¡Todos lo ven en la tele!' : 'Que no salga de la imagen. Si sonríe, ¡ganas!';
   }
 
-  return { DEF, score, params, load, begin, stop, update, active, get take() { return take; } };
+  return { DEF, score, params, load, begin, stop, update, active, get why() { return why; }, get take() { return take; } };
 })();

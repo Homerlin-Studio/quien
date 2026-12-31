@@ -145,8 +145,10 @@
     try { await video.play(); } catch (e) {}
   }
   async function load() {
-    const V = await import(BASE + 'vision_bundle.mjs');
-    const files = await V.FilesetResolver.forVisionTasks(BASE.replace(/\/$/, ''));
+    // Como en risa.js: los iPhone con iOS anterior al 16.4 no tienen WebAssembly SIMD y usan la versión de legacy.
+    const LIB = WebAssembly.validate(new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0, 1, 5, 1, 96, 0, 1, 123, 3, 2, 1, 0, 10, 10, 1, 8, 0, 65, 0, 253, 15, 253, 98, 11])) ? BASE : BASE + 'legacy/';
+    const V = await import(LIB + 'vision_bundle.mjs');
+    const files = await V.FilesetResolver.forVisionTasks(LIB.replace(/\/$/, ''));
     const opts = (delegate) => ({ baseOptions: { modelAssetPath: BASE + 'face_landmarker.task', delegate }, runningMode: 'VIDEO', numFaces: 1, outputFaceBlendshapes: true });
     try { return await V.FaceLandmarker.createFromOptions(files, opts('GPU')); }
     catch (e) { return await V.FaceLandmarker.createFromOptions(files, opts('CPU')); }
