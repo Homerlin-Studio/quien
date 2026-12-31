@@ -501,22 +501,35 @@
     };
   }
 
+  const sendJoin = () => send({ t: 'join', id: profile.id, name: profile.name, color: profile.color, level: profile.level, pic: profile.pic || null });
+  // Quien llega con el concurso empezado espera aquí: entra solo cuando la tele vuelve a la sala.
+  setInterval(() => { if (status === 'closed') sendJoin(); }, 5000);
+
   function connect() {
     joined = true;
     if (net) net.close();
     net = QLSNet.joinRoom(code, {
       onStatus(s) { if (s !== status) dg('red', { s, phase: S && S.phase }); status = s; render(); },
       onOpen() {
-        send({ t: 'join', id: profile.id, name: profile.name, color: profile.color, level: profile.level, pic: profile.pic || null });
+        sendJoin();
         dg('dispositivo', { ua: UA, secure: window.isSecureContext, proto: location.protocol, standalone: !!(navigator.standalone || (window.matchMedia && matchMedia('(display-mode: standalone)').matches)), size: innerWidth + 'x' + innerHeight, mic: !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia), motion: typeof DeviceMotionEvent !== 'undefined' ? (DeviceMotionEvent.requestPermission ? 'permiso' : 'sí') : 'no' });
         while (dgQ.length) net.send(dgQ.shift());
       },
       onMessage(m) {
+        if (m.t === 'closed') { S = null; status = 'closed'; render(); return; }
+        if (m.t === 'kicked') {
+          // Se recarga la página: así se apagan de golpe el micrófono, la cámara y los sensores.
+          profile.code = null; save();
+          try { sessionStorage.setItem('qls-kicked', code); } catch (e) {}
+          net.close(); location.reload(); return;
+        }
         if (m.t === 'full') { status = 'full'; render(); return; }
         if (m.t === 'warn') { buzz([300, 100, 300]); const w = document.getElementById('warnbox'); if (w) w.classList.add('on'); return; }
         if (m.t === 'quake') { if (pul && !pul.done) { pul.vx += m.x; pul.vy += m.y; buzz(250); } return; }
         if (m.t !== 'state') return;
         const prev = S; S = m;
+        if (status === 'closed' || status === 'full') status = 'open';
+        paintKick();
         if (S.phase === 'final' && (!prev || prev.phase !== 'final')) {
           // No destripar el podio: el móvil espera a que la tele descubra al ganador (7,4 s).
           finalAt = Date.now() + 7400;
@@ -669,12 +682,42 @@
   // ---------- Piezas ----------
   function hostBar() {
     if (!S || !S.isHost || S.phase === 'lobby' || S.phase === 'final') return '';
-    return '<div class="hostbar"><span>Anfitrión</span>' +
+    return '<div class="hostbar" role="group" aria-label="Anfitrión">' +
       (S.paused ? '<button data-cmd="resume">Continuar</button>' : '<button data-cmd="pause">Pausar</button>') +
-      '<button data-cmd="skip">Saltar</button><button data-cmd="end" class="ghost">Terminar</button></div>';
+      '<button data-cmd="skip">Saltar</button><button data-kick="open" class="ghost">Jugadores</button><button data-cmd="end" class="ghost">Terminar</button></div>';
   }
+  // ---------- Anfitrión: eliminar jugadores ----------
+  // Va fuera de #app para que los repintados del juego no lo cierren ni muevan los botones bajo el dedo.
+  const kickBox = document.createElement('div');
+  kickBox.id = 'kickBox'; kickBox.hidden = true;
+  document.body.appendChild(kickBox);
+  let kickAsk = null, kickHtml = ''; // id del jugador pendiente de confirmar
+  const rivals = () => (S ? S.players.filter((p) => p.id !== S.me.id && p.id !== 'bot') : []);
+  const kickBtn = () => (S.isHost && rivals().length ? '<button type="button" class="ghost-btn" data-kick="open">Eliminar jugadores</button>' : '');
+  function paintKick() {
+    if (kickBox.hidden) return;
+    if (!S || !S.isHost) { kickBox.hidden = true; return; }
+    const list = rivals();
+    if (!list.some((p) => p.id === kickAsk)) kickAsk = null;
+    const html = '<div class="kick-card" role="dialog" aria-modal="true" aria-label="Eliminar jugadores"><h2>Eliminar jugadores</h2>' +
+      (list.length ? '<ul>' + list.map((p) => '<li style="--pc:' + p.color + '"' + (p.id === kickAsk ? ' class="ask"' : '') + '>' + (p.id === kickAsk
+        ? '<p>¿Eliminar a <b>' + esc(p.name) + '</b>?' + (S.phase === 'lobby' ? '' : ' No podrá volver a este concurso.') + '</p><div><button data-kick="yes" class="yes">Sí, eliminar</button><button data-kick="no">Cancelar</button></div>'
+        : '<span class="dot"></span><b>' + esc(p.name) + (p.online ? '' : '<small>Sin conexión</small>') + '</b><button data-kick="ask" data-id="' + esc(p.id) + '" aria-label="Eliminar a ' + esc(p.name) + '">Eliminar</button>') + '</li>').join('') + '</ul>'
+        : '<p class="muted">No hay nadie más en el concurso.</p>') +
+      '<button data-kick="close" class="close">Cerrar</button></div>';
+    if (html !== kickHtml) { kickHtml = html; kickBox.innerHTML = html; }
+  }
+  kickBox.addEventListener('click', (e) => {
+    const b = e.target.closest('[data-kick]'), k = b ? b.dataset.kick : e.target === kickBox ? 'close' : null;
+    if (!k) return;
+    if (k === 'ask') kickAsk = b.dataset.id;
+    else if (k === 'yes') { if (kickAsk) { b.disabled = true; sure({ t: 'cmd', c: 'kick', id: kickAsk }); buzz(30); } return; }
+    else kickAsk = null;
+    if (k === 'close') kickBox.hidden = true;
+    paintKick();
+  });
   function statusBanner() {
-    const t = { connecting: 'Conectando con la tele…', lost: 'Se ha perdido la conexión. Reconectando…', blocked: 'No consigo conectar con la tele. Sigo intentándolo… Mientras tanto, prueba a conectar este móvil al mismo wifi que la tele y a quitar la VPN si usas una.', wifi: 'Ahora mismo no se puede entrar con datos móviles. Conecta este móvil a la misma red wifi que la tele y entrarás automáticamente.', noroom: 'No encuentro esa sala. ¿Está la tele encendida con el código ' + esc(code) + '?', full: 'La sala está llena (máximo ' + QLS.MAX_PLAYERS + ' concursantes).' }[status];
+    const t = { connecting: 'Conectando con la tele…', lost: 'Se ha perdido la conexión. Reconectando…', blocked: 'No consigo conectar con la tele. Sigo intentándolo… Mientras tanto, prueba a conectar este móvil al mismo wifi que la tele y a quitar la VPN si usas una.', wifi: 'Ahora mismo no se puede entrar con datos móviles. Conecta este móvil a la misma red wifi que la tele y entrarás automáticamente.', noroom: 'No encuentro esa sala. ¿Está la tele encendida con el código ' + esc(code) + '?', full: 'La sala está llena (máximo ' + QLS.MAX_PLAYERS + ' concursantes).', closed: 'El concurso ya ha empezado y no se puede entrar. Entrarás automáticamente cuando el anfitrión vuelva a la sala.' }[status];
     return t && (status !== 'connecting' || !S) ? '<div class="banner' + (status === 'connecting' ? '' : ' warn') + '">' + t + '</div>' : '';
   }
   function head() {
@@ -710,7 +753,7 @@
         '<h2>¡Estás dentro!</h2><p class="muted">Mira la tele: tu atril ya está encendido.</p>' +
         '<label>Nivel</label><div class="levels row">' + LEVEL_ORDER.map((l) =>
           '<button class="lv' + (l === me.level ? ' on' : '') + '" data-level="' + l + '" style="--lc:' + LEVELS[l].color + '"><b>' + LEVELS[l].name + '</b></button>').join('') + '</div>' +
-        (S.isHost ? '<button class="big go" data-cmd="start">Empezar partida (' + S.players.filter((p) => p.online).length + ')</button><p class="muted">Eres el anfitrión: tú decides cuándo empieza.</p>'
+        (S.isHost ? '<button class="big go" data-cmd="start">Empezar partida (' + S.players.filter((p) => p.online).length + ')</button><p class="muted">Eres el anfitrión: tú decides cuándo empieza.</p>' + kickBtn()
           : '<p class="muted">Esperando a que el anfitrión empiece…</p>') + '</section>';
     } else if (ph === 'intro') {
       body = '<section class="block center"><div class="kicker">Ronda ' + (S.roundNo || S.round) + ' de ' + (S.roundsTotal || 5) + '</div><h2 class="huge">' + esc(S.roundName) + '</h2><p>' + esc(S.rule) + '</p></section>';
@@ -937,7 +980,7 @@
       const MED = [['🥇', '¡Oro! ¡Has ganado!', '#ffd23f'], ['🥈', '¡Plata!', '#cfd8e6'], ['🥉', '¡Bronce!', '#e08a4c']][i];
       body = '<section class="block center">' + (MED ? '<div class="medal-big" style="--mc:' + MED[2] + '">' + MED[0] + '</div><h2 class="huge">' + MED[1] + '</h2>' : '<div class="kicker">Resultado final</div><h2 class="huge">Quedas ' + (i + 1) + 'º</h2>') +
         '<ol class="mini-rank">' + S.ranking.map((p, k) => '<li style="--pc:' + p.color + '"' + (p.id === me.id ? ' class="me-row"' : '') + '><span>' + (['🥇', '🥈', '🥉'][k] || (k + 1) + 'º') + '</span>' + esc(p.name) + '<b>' + p.score + '</b></li>').join('') + '</ol>' +
-        (S.isHost ? '<button class="big go" data-cmd="start">Otra partida</button>' : '') + '</section>';
+        (S.isHost ? '<button class="big go" data-cmd="start">Otra partida</button><button type="button" class="ghost-btn" data-cmd="end">Volver a la sala</button> ' + kickBtn() : '') + '</section>';
     } else if (ph === 'scores') {
       const pos = S.ranking.findIndex((p) => p.id === me.id) + 1;
       body = '<section class="block center"><div class="kicker">' + (ph === 'final' ? 'Resultado final' : 'Marcador') + '</div>' +
@@ -994,7 +1037,8 @@
   });
   function act(b) {
     const d = b.dataset;
-    if (d.ans != null) { sure({ t: 'answer', choice: Number(d.ans) }); buzz(30); b.classList.add('on'); app.querySelectorAll('[data-ans]').forEach((x) => { x.disabled = true; if (x !== b) x.classList.add('off'); }); }
+    if (d.kick) { kickAsk = null; kickBox.hidden = false; paintKick(); }
+    else if (d.ans != null) { sure({ t: 'answer', choice: Number(d.ans) }); buzz(30); b.classList.add('on'); app.querySelectorAll('[data-ans]').forEach((x) => { x.disabled = true; if (x !== b) x.classList.add('off'); }); }
     else if (d.vote) { sure({ t: 'vote', target: d.vote }); buzz(30); b.classList.add('on'); app.querySelectorAll('[data-vote]').forEach((x) => x.disabled = true); }
     else if (d.rival) { pickRival = d.rival; render(); }
     else if (d.back) { pickRival = null; render(); }
@@ -1039,7 +1083,13 @@
     else if (d.hum != null) { sure({ t: 'hum', c: Number(d.hum) }); buzz(30); b.classList.add('on'); app.querySelectorAll('[data-hum]').forEach((x) => { x.disabled = true; if (x !== b) x.classList.add('off'); }); }
   }
 
-  if (!code) screenCode();
+  let kicked = null;
+  try { kicked = sessionStorage.getItem('qls-kicked'); sessionStorage.removeItem('qls-kicked'); } catch (e) {}
+  if (kicked && kicked === code) {
+    app.innerHTML = '<main class="ph-wrap center"><section class="block center"><h2 class="huge">Has salido del concurso</h2><p>El anfitrión te ha eliminado. Podrás volver a entrar en la próxima partida.</p><button class="ghost-btn" id="again">Volver a entrar</button></section></main>';
+    app.querySelector('#again').onclick = screenJoin;
+  }
+  else if (!code) screenCode();
   else if (profile.name && profile.code === code) connect();
   else screenJoin();
 })();

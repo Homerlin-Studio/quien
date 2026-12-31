@@ -15,6 +15,9 @@
   if (!code) code = newCode();
 
   const G = {
+    // out: eliminados de esta partida · left: cuándo se fue cada uno · back: quienes pueden volver aunque
+    // no estuvieran conectados justo al empezar.
+    out: new Map(), left: new Map(), back: new Set(),
     phase: 'lobby', players: [], round: 0, qIndex: 0, cur: null,
     paused: false, phaseEnd: 0, phaseDur: 0, pauseLeft: 0, onEnd: null, netError: false, ready: false,
     duel: null, board: null, ladder: null, ladderStart: null, champion: null, anyRight: false, swapInfo: null,
@@ -136,7 +139,8 @@
 
   // ---------- Jugadores ----------
   const byCid = (cid) => G.players.find((p) => p.cid === cid);
-  const byId = (id) => G.players.find((p) => p.id === id);
+  // Los eliminados por el anfitrión salen de G.players, pero la pantalla en curso aún puede nombrarlos.
+  const byId = (id) => G.players.find((p) => p.id === id) || G.out.get(id);
   const online = () => G.players.filter((p) => p.online);
   const soloTest = () => G.test && online().filter((p) => !p.bot).length < 2;
   const host = () => { const h = G.hostId && byId(G.hostId); return h && h.online ? h : online()[0] || null; };
@@ -195,6 +199,8 @@
         if ('pic' in m) p.pic = okPic(m.pic);
         if (G.phase === 'lobby') p.level = level;
       } else {
+        // Con el concurso empezado no entra nadie nuevo; quien ya jugaba vuelve por la rama de arriba.
+        if (G.phase !== 'lobby' && !G.back.has(m.id)) { room.send(cid, { t: G.out.has(m.id) ? 'kicked' : 'closed' }); return; }
         // En la sala, quien ya se fue no ocupa sitio.
         if (G.phase === 'lobby' && G.players.length >= QLS.MAX_PLAYERS) G.players = G.players.filter((x) => x.online);
         if (G.players.length >= QLS.MAX_PLAYERS) { room.send(cid, { t: 'full' }); return; }
@@ -229,7 +235,7 @@
     else if (m.t === 'pic') { p.pic = okPic(m.pic); render(); }
     else if (m.t === 'name' && G.phase === 'lobby') { const n = String(m.name || '').trim().slice(0, 14); if (n) { p.name = n; render(); sync(); } }
     else if (m.t === 'level' && G.phase === 'lobby' && LEVELS[m.level]) { p.level = m.level; render(); sync(); }
-    else if (m.t === 'cmd' && p === host()) command(m.c);
+    else if (m.t === 'cmd' && p === host()) { if (m.c === 'kick') kick(G.players.find((x) => x.id === m.id && x !== p && !x.bot)); else command(m.c); }
     else if (m.t === 'duelPick' && G.phase === 'duelPick' && !G.paused && D && p.id === D.challenger) { G.onEnd = null; duelPicked(m.rival, m.cat); }
     else if (m.t === 'bet' && G.phase === 'duelBet' && !G.paused && D && p.id !== D.challenger && p.id !== D.rival && !D.bets[p.id]) {
       if ((m.on === D.challenger || m.on === D.rival) && [25, 50, 100].includes(m.amt)) {
@@ -250,9 +256,100 @@
     const p = byCid(cid);
     if (!p) return;
     diag(pdev(p), 'sale', { phase: G.phase });
-    p.online = false; p.cid = null;
+    p.online = false; p.cid = null; G.left.set(p.id, Date.now());
     if (G.phase === 'lobby') G.players = G.players.filter((x) => x !== p);
     render(); sync(); checkAllDone();
+  }
+
+  // ---------- Eliminar a un jugador (lo decide el anfitrión desde su móvil) ----------
+  function kick(p) {
+    if (!p) return;
+    diag(pdev(p), 'eliminado', { phase: G.phase });
+    if (p.cid) room.send(p.cid, { t: 'kicked' });
+    const id = p.id;
+    p.online = false; p.cid = null;
+    G.players = G.players.filter((x) => x !== p);
+    G.left.delete(id); G.back.delete(id);
+    if (G.phase !== 'lobby') { G.out.set(id, p); kickFromRound(id); }
+    render(); sync();
+  }
+  // Pasa ya a otro momento de la partida. Si estaba en pausa, sigue en pausa.
+  function jump(f) {
+    const was = G.paused;
+    A.karaokeStop();
+    G.paused = false; G.onEnd = null; f();
+    if (was) setPaused(true);
+  }
+  // Saca al eliminado del reto en curso: si era su turno, se pasa al siguiente; si solo faltaba él, se avanza.
+  function kickFromRound(id) {
+    const ph = G.phase, r = G.round, n = online().length, not = (x) => x !== id;
+    if (ph === 'final') { const w = ranking()[0]; G.champion = w ? w.id : null; return; }
+    if (ph === 'scores') return;
+    if (G.ladder) delete G.ladder[id];
+    if (ph === 'intro') { if (!G.test && ROUNDS[r].min > n) jump(() => startRound(r)); return; }
+    const soon = () => setTimeout(() => { if (G.phase === ph && !G.paused) endPhase(); }, 600);
+    if (G.cur) G.cur.parts = G.cur.parts.filter(not);
+    if (ph === 'vote') {
+      G.players.forEach((p) => { if (p.vote === id) p.vote = null; }); // su voto ya no vale: puede votar a otro
+      if (n < 2) return jump(askQuestion);
+    }
+    if (r === 3 && G.duel) {
+      const D = G.duel;
+      if ((id === D.challenger || id === D.rival) && ph !== 'duelResult') return jump(duelNext); // sin duelo no hay apuestas
+      delete D.bets[id];
+      if (ph === 'duelBet') { const b = online().filter((x) => x.id !== D.challenger && x.id !== D.rival); if (b.length && b.every((x) => D.bets[x.id])) soon(); }
+    } else if (r === 4 && G.board) {
+      if (ph === 'boardPick' && id === G.board.chooser) return jump(boardNext);
+      if (ph === 'swapPick' && (id === G.board.chooser || !swapTargets().length)) return jump(boardNext);
+    } else if (r === 6 && G.kara) {
+      if (id === G.kara.singer && ph !== 'karaResult') return jump(karaNext);
+    } else if (r === 7 && G.buzz && ph !== 'buzzWinner') {
+      const Z = G.buzz;
+      Z.alive = Z.alive.filter(not);
+      const few = Z.alive.length <= (soloTest() ? 0 : 1);
+      if (ph === 'buzzAnswer' && id === Z.buzzer) return jump(few ? buzzNext : buzzOpen);
+      if (few && ph === 'buzz') return jump(buzzNext);
+      if (few && ph === 'buzzReveal') G.onEnd = buzzNext;
+    } else if (r === 8 && G.stat && ph !== 'statWinner') {
+      const S = G.stat;
+      S.alive = S.alive.filter(not); S.pend = S.pend.filter(not);
+      if ((ph === 'statDance' || ph === 'statFreeze') && statAlive().length <= (soloTest() ? 0 : 1)) return jump(statEnd);
+    } else if (r === 9 && G.pulso) {
+      G.pulso.players = G.pulso.players.filter(not);
+      if (!G.pulso.players.length && ph !== 'pulsoResult') return jump(roundEnd);
+    } else if (r === 10 && G.hum) {
+      const H = G.hum;
+      H.order = H.order.filter((x, i) => i <= H.i || x !== id); delete H.answers[id];
+      if (n < 2 && !G.test) return jump(roundEnd);
+      if (id === H.hummer && ph !== 'humReveal') return jump(humNext);
+      if (ph === 'humPlay' && humGuessers().every((x) => H.answers[x.id])) soon();
+    } else if (VOICE.includes(r) && ph !== 'micPrep' && ph !== VOICE_END[r]) {
+      const X = r === 11 ? G.eco : r === 12 ? G.nota : G.asc;
+      X.players = X.players.filter(not);
+      X.order = X.order.filter((x, i) => i <= X.i || x !== id);
+      if (!X.players.length) return jump(roundEnd);
+      if (id === X.cur) return jump(r === 11 ? ecoTurn : r === 12 ? notaTurn : ascTurn);
+    } else if (r === 14 && G.risa) {
+      const Rz = G.risa, live = ['risaTurn', 'risaPrep', 'risaCount', 'risaPlay'].includes(ph);
+      if (n < 2 && !G.test) return jump(roundEnd);
+      // A quien iba a hacer reír el eliminado, le hará reír quien iba a hacer reír al eliminado.
+      const own = Rz.pairs.find((x) => x.v === id), from = Rz.i + (live ? 0 : 1);
+      const wasV = live && Rz.cur && Rz.cur.v === id, wasJ = live && Rz.cur && Rz.cur.j === id;
+      Rz.pairs.forEach((x, i) => { if (i >= from && x.j === id && own && own.j !== x.v) x.j = own.j; });
+      Rz.pairs = Rz.pairs.filter((x, i) => i <= Rz.i || x.v !== id);
+      if (wasJ) Rz.i--; // se repite el turno con el nuevo gracioso
+      if (wasV || wasJ) return jump(risaNext);
+    } else if (r === 15 && G.dib && ph !== 'dibAward') {
+      const Db = G.dib;
+      Db.order = Db.order.filter((x, i) => i <= Db.i || x !== id); delete Db.answers[id];
+      Db.gallery = Db.gallery.filter((g) => g.id !== id);
+      if (n < 2 && !G.test) return jump(dibBest);
+      if (id === Db.cur && ph !== 'dibReveal') return jump(dibNext);
+      if (ph === 'dibPlay' && dibGuessers().every((x) => Db.answers[x.id])) soon();
+    }
+    if (ph === 'sensePrep' && n && online().every((x) => G.sense.ready[x.id] === 'ok')) soon();
+    if (ph === 'micPrep' && n && online().every((x) => G.mic.ready[x.id] === 'ok')) soon();
+    checkAllDone();
   }
 
   function command(c) {
@@ -380,6 +477,8 @@
     G.needSound = false;
     G.players = G.players.filter((p) => p.online && !p.bot);
     if (!G.players.length) return;
+    // Si a alguien se le durmió el móvil o perdió la conexión justo antes de empezar, podrá volver.
+    G.back = new Set(Array.from(G.left.keys()).filter((id) => Date.now() - G.left.get(id) < 120000));
     G.players.forEach((p) => { p.score = 0; p.last = null; });
     deck.used = new Set();
     G.paused = false; G.cur = null; G.duel = null; G.board = null; G.ladder = null; G.champion = null; G.kara = null; G.buzz = null;
@@ -394,6 +493,7 @@
     G.needSound = false;
     G.paused = false; G.cur = null; G.round = 0; G.order = null; G.duel = null; G.board = null; G.ladder = null; G.kara = null; G.buzz = null;
     A.karaokeStop();
+    G.out.clear(); G.back.clear();
     G.players = G.players.filter((p) => p.online && !p.bot);
     G.players.forEach((p) => { p.score = 0; p.last = null; });
     setPhase('lobby');
@@ -550,7 +650,7 @@
     if (r === 3) { G.duel.q++; return G.duel.q >= 3 ? duelResult() : duelQuestion(); }
     if (r === 4) {
       const ch = byId(G.board.chooser);
-      if (G.cur.swap && ch && ch.last && ch.last.correct && swapTargets().length) return setPhase('swapPick', 15000, () => doSwap(null));
+      if (G.cur.swap && ch && !G.out.has(ch.id) && ch.last && ch.last.correct && swapTargets().length) return setPhase('swapPick', 15000, () => doSwap(null));
       return boardNext();
     }
     if (r === 5) { const won = ladderAward(); setPhase('ladder', won ? 7000 : 4500, ladderNext); if (won) A.sfx('win'); return; }

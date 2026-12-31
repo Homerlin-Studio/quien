@@ -799,3 +799,25 @@ html.phone .dib-act{flex:1;min-height:52px;border:0;border-radius:14px;backgroun
 /* Móvil: con muchos rivales, dos columnas para que quepan sin deslizar */
 html.phone .choices:has(>.who:nth-child(7)){grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
 html.phone .choices:has(>.who:nth-child(7))>.choice{font-size:17px;min-height:60px;padding:8px 12px;gap:9px;min-width:0;overflow-wrap:anywhere;line-height:1.1}
+/* Móvil del anfitrión: eliminar jugadores */
+#kickBox{position:fixed;inset:0;z-index:50;display:grid;place-items:end center;background:rgba(5,8,25,.72)}
+#kickBox[hidden]{display:none}
+.kick-card{width:100%;max-width:520px;max-height:88vh;overflow:auto;padding:20px 18px calc(18px + env(safe-area-inset-bottom));border-radius:24px 24px 0 0;background:#141b4a;box-shadow:0 -12px 50px rgba(0,0,0,.6)}
+.kick-card h2{margin:0 0 14px;font-family:var(--disp);font-weight:400;font-size:26px;text-align:center}
+.kick-card ul{list-style:none;margin:0 0 14px;padding:0;display:grid;gap:8px}
+.kick-card li{display:flex;align-items:center;gap:12px;min-height:60px;padding:8px 8px 8px 16px;border-radius:16px;background:rgba(255,255,255,.07)}
+.kick-card li>b{flex:1;font-size:18px;overflow-wrap:anywhere}
+.kick-card li small{display:block;font-size:13px;color:var(--muted)}
+.kick-card li.ask{display:block;padding:14px 16px;box-shadow:0 0 0 2px var(--coral) inset}
+.kick-card li.ask p{margin:0 0 12px;font-weight:800}
+.kick-card li.ask div{display:flex;gap:8px}
+.kick-card li.ask button{flex:1}
+.kick-card .dot{flex:none;width:16px;height:16px;border-radius:50%;background:var(--pc)}
+.kick-card button{min-height:44px;padding:10px 16px;border:0;border-radius:999px;font-weight:900;background:rgba(255,255,255,.14)}
+.kick-card button.yes{background:var(--coral2)}
+.kick-card button:disabled{opacity:.5}
+.kick-card .close{width:100%}
+/* Los cuatro botones del anfitrión en una sola fila, para no tapar las respuestas */
+html.phone .hostbar{flex-wrap:nowrap;gap:6px;padding-left:10px;padding-right:10px}
+html.phone .hostbar button{padding:12px 8px;flex:0 1 auto;min-width:max-content;font-size:14px;white-space:nowrap}
+html.phone .block>.ghost-btn{margin-top:12px}
