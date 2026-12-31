@@ -40,10 +40,17 @@
       peer.on('open', () => h.onReady && h.onReady());
       peer.on('connection', (conn) => {
         const cid = 'c' + (++n);
+        let gone = false;
         conn.on('open', () => { conns.set(cid, conn); });
         conn.on('data', (d) => {
-          if (d && d.__ping) { if (conn.open) conn.send({ __pong: 1 }); return; }
+          // Se dio por perdida pero sigue hablando: vuelve a contar.
+          if (gone && conn.open) { gone = false; conns.set(cid, conn); }
+          // Un móvil que la tele no tiene apuntado (cruce de conexiones al volver de segundo plano) creía seguir
+          // dentro y sus pulsaciones se tiraban: se le pide que entre otra vez y no se confirma nada hasta entonces.
+          const who = () => { if (conn.open && h.knows && !h.knows(cid)) { conn.send({ __who: 1 }); return true; } return false; };
+          if (d && d.__ping) { if (conn.open) conn.send({ __pong: 1 }); who(); return; }
           if (d && d.__k) {
+            if (who()) return;
             // Mensaje con acuse: confirmar siempre y procesarlo una sola vez aunque llegue repetido.
             if (conn.open) conn.send({ __ack: d.__k });
             if (seen.has(d.__k)) return;
@@ -52,7 +59,6 @@
           }
           h.onMessage(cid, d);
         });
-        let gone = false;
         const leave = () => { if (gone) return; gone = true; conns.delete(cid); h.onLeave(cid); };
         conn.on('close', leave);
         conn.on('error', leave);
@@ -88,7 +94,7 @@
       if (m.to !== 'tv') return;
       if (m.kind === 'hello') { alive.set(m.from, Date.now()); bc.postMessage({ to: m.from, kind: 'welcome' }); return; }
       if (m.kind === 'bye') { alive.delete(m.from); h.onLeave(m.from); return; }
-      if (m.kind === 'data') { alive.set(m.from, Date.now()); const d = m.data; h.onMessage(m.from, d && d.__k ? d.m : d); }
+      if (m.kind === 'data') { alive.set(m.from, Date.now()); const d = m.data; if (d && d.__k) bc.postMessage({ to: m.from, kind: 'data', data: { __ack: d.__k } }); h.onMessage(m.from, d && d.__k ? d.m : d); }
     };
     setTimeout(() => h.onReady && h.onReady(), 50);
     return {
@@ -170,32 +176,40 @@
         if (c !== conn) return;
         lastIn = Date.now();
         if (d && d.__pong) return;
-        if (d && d.__ack) { pending.delete(d.__ack); return; }
+        if (d && d.__ack) { const p = pending.get(d.__ack); pending.delete(d.__ack); if (p && p.done) p.done(true); return; }
+        if (d && d.__who) { h.onWho && h.onWho(); return; }
         h.onMessage(d);
       });
       const lost = () => { if (c !== conn) return; conn = null; if (!opened) { stalled(); return; } h.onStatus && h.onStatus('lost'); retry(); };
       c.on('close', lost);
       c.on('error', lost);
     }
-    // Reenvía lo que la tele aún no ha confirmado. Lo que lleva más de 12 s sin confirmar se descarta.
+    // Reenvía lo que la tele aún no ha confirmado. Lo que caduca sin confirmar (12 s, salvo que se diga otra cosa) se descarta.
     function flush(all) {
       const now = Date.now();
       for (const [k, p] of pending) {
-        if (now - p.at > 12000) { pending.delete(k); continue; }
+        if (now - p.at > p.ttl) { pending.delete(k); if (p.done) p.done(false); continue; }
         if (isOpen() && (all || now - p.sent > 700)) { p.sent = now; try { conn.send({ __k: k, m: p.m }); } catch (e) {} }
       }
     }
     // Latido: si la tele deja de contestar (wifi de la tablet dormida, canal muerto sin aviso),
     // se reconecta en unos segundos en lugar de seguir enviando al vacío.
+    function redial() { const c = conn; conn = null; try { c && c.close(); } catch (e) {} h.onStatus && h.onStatus('lost'); connect(); }
     const beat = setInterval(() => {
       if (closed) return;
       if (isOpen()) {
         try { conn.send({ __ping: 1 }); } catch (e) {}
-        if (Date.now() - lastIn > 6000) { conn = null; h.onStatus && h.onStatus('lost'); connect(); return; }
+        if (Date.now() - lastIn > 6000) { redial(); return; }
       }
       flush(false);
     }, 1500);
-    const resend = setInterval(() => { if (!closed && pending.size) flush(false); }, 350);
+    const resend = setInterval(() => {
+      if (closed || !pending.size) return;
+      flush(false);
+      // Con una pulsación esperando y la tele callada no se agota el latido: se reconecta antes.
+      const now = Date.now();
+      if (isOpen() && now - lastIn > 3500) for (const p of pending.values()) if (now - p.at > 3500) { redial(); break; }
+    }, 350);
     connect();
     const wake = () => { if (!closed && document.visibilityState === 'visible' && (!isOpen() || Date.now() - lastIn > 3000)) connect(); };
     document.addEventListener('visibilitychange', wake);
@@ -203,12 +217,13 @@
     addEventListener('pageshow', wake);
     return {
       send(msg) { if (isOpen()) try { conn.send(msg); } catch (e) {} },
-      // Pulsaciones y decisiones: se guardan y se reenvían hasta que la tele las confirma.
       // Manda a la tele el vídeo de la cámara. Devuelve la llamada (para cerrarla) o null.
       call(stream) { try { return peer && peer.open ? peer.call(PREFIX + code, stream) : null; } catch (e) { return null; } },
-      sendSure(msg) {
+      // Pulsaciones y decisiones: se guardan y se reenvían hasta que la tele las confirma.
+      // done(true) al confirmarse; done(false) si caduca (ttl, en ms) sin que la tele la haya recibido.
+      sendSure(msg, done, ttl) {
         const k = me + (++seq);
-        pending.set(k, { m: msg, at: Date.now(), sent: 0 });
+        pending.set(k, { m: msg, at: Date.now(), sent: 0, done, ttl: ttl || 12000 });
         flush(false);
       },
       close() {
@@ -226,15 +241,17 @@
       const m = ev.data;
       if (m.to !== me) return;
       if (m.kind === 'welcome') { h.onStatus && h.onStatus('open'); h.onOpen && h.onOpen(); }
-      if (m.kind === 'data') h.onMessage(m.data);
+      if (m.kind === 'data') { const a = m.data && m.data.__ack; if (a) { const f = waiting.get(a); waiting.delete(a); if (f) f(true); } else h.onMessage(m.data); }
     };
+    let seq = 0;
+    const waiting = new Map();
     h.onStatus && h.onStatus('connecting');
     bc.postMessage({ to: 'tv', from: me, kind: 'hello' });
     addEventListener('pagehide', () => bc.postMessage({ to: 'tv', from: me, kind: 'bye' }));
     return {
       send(msg) { bc.postMessage({ to: 'tv', from: me, kind: 'data', data: msg }); },
       call() { return null; },
-      sendSure(msg) { bc.postMessage({ to: 'tv', from: me, kind: 'data', data: msg }); },
+      sendSure(msg, done) { const k = me + (++seq); if (done) waiting.set(k, done); bc.postMessage({ to: 'tv', from: me, kind: 'data', data: { __k: k, m: msg } }); },
       close() { bc.postMessage({ to: 'tv', from: me, kind: 'bye' }); bc.close(); }
     };
   }
