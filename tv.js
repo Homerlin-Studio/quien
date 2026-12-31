@@ -448,10 +448,10 @@
   function roundEnd() {
     G.cur = null;
     const next = G.test ? undefined : after(G.round);
+    // La escalera se cierra con la final: el marcador y el podio van siempre por puntos.
+    G.ladder = null;
     if (G.round === 5 && !next) return finish();
     if (G.test) return setPhase('scores', 8000, toLobby);
-    // La final puede no ser el último reto si así se ha configurado: su escalera se cierra y siguen los puntos.
-    if (G.round === 5) G.ladder = null;
     setPhase('scores', 8000, () => next ? startRound(next) : finish());
   }
   function finish() {
@@ -550,10 +550,10 @@
     if (r === 3) { G.duel.q++; return G.duel.q >= 3 ? duelResult() : duelQuestion(); }
     if (r === 4) {
       const ch = byId(G.board.chooser);
-      if (G.cur.swap && ch && ch.last && ch.last.correct && online().some((p) => p !== ch)) return setPhase('swapPick', 15000, () => doSwap(null));
+      if (G.cur.swap && ch && ch.last && ch.last.correct && swapTargets().length) return setPhase('swapPick', 15000, () => doSwap(null));
       return boardNext();
     }
-    if (r === 5) return setPhase('ladder', 4500, ladderNext);
+    if (r === 5) { const won = ladderAward(); setPhase('ladder', won ? 7000 : 4500, ladderNext); if (won) A.sfx('win'); return; }
     roundStep();
   }
 
@@ -625,9 +625,13 @@
     const go = () => { prepare(deck.take(cell.cat), null, { value: cell.value, double: cell.surprise === 'double', swap: cell.surprise === 'swap' }); askQuestion(); };
     if (cell.surprise) setPhase('surprise', 4500, go); else go();
   }
+  // Solo se puede cambiar con quien ha fallado (o no ha contestado) la pregunta del intercambio.
+  function swapTargets() {
+    return online().filter((p) => p.id !== G.board.chooser && p.last && p.last.part && !p.last.correct);
+  }
   function doSwap(target) {
     const ch = byId(G.board.chooser), t = byId(target);
-    if (ch && t && t !== ch && t.online) {
+    if (ch && t && swapTargets().includes(t)) {
       G.swapInfo = { a: mini(ch), b: mini(t), aBefore: ch.score, bBefore: t.score };
       const s = ch.score; ch.score = t.score; t.score = s;
       setPhase('swapDone', 5000, boardNext);
@@ -1156,12 +1160,22 @@
   // ---------- Ronda 5: la final ----------
   function setupLadder() {
     const max = Math.max(0, ...online().map((p) => p.score));
-    G.ladder = {};
+    G.ladder = {}; G.ladderWin = null;
     G.players.forEach((p) => { G.ladder[p.id] = max > 0 ? Math.round(3 * p.score / max) : 0; });
     G.ladderStart = Object.assign({}, G.ladder); G.ladderShown = null;
   }
+  // Ganar la final suma puntos como los demás retos; el concurso lo gana quien más puntos tenga en total.
+  const LADDER_PTS = 300;
+  function ladderAward() {
+    const on = online(), top = Math.max(0, ...on.map((p) => G.ladder[p.id] || 0));
+    if (!top || (top < 10 && G.qIndex < 15)) return false;
+    const w = on.filter((p) => G.ladder[p.id] === top);
+    w.forEach((p) => { p.score += LADDER_PTS; });
+    G.ladderWin = w.map((p) => p.id);
+    return true;
+  }
   function ladderNext() {
-    if (online().some((p) => G.ladder[p.id] >= 10) || G.qIndex >= 15) return roundEnd();
+    if (G.ladderWin || G.qIndex >= 15) return roundEnd();
     if (G.qIndex === 0 && G.phase === 'intro') return setPhase('ladder', 6000, ladderNext);
     prepare(deck.take(), null); askQuestion();
   }
@@ -1529,7 +1543,7 @@
       v.board = { chooser: mini(ch), isChooser: p.id === B.chooser, remain: remaining(),
         cells: B.cells.map((c, i) => ({ i, cat: short(c.cat), value: c.value, used: c.used })), cats: B.cats.map(short) };
       if (B.cell != null) { const c = B.cells[B.cell]; v.board.cell = { cat: c.cat, value: c.value, surprise: c.surprise }; }
-      if (G.phase === 'swapPick') v.board.swapOptions = online().filter((x) => x.id !== B.chooser).map((x) => Object.assign(mini(x), { score: x.score }));
+      if (G.phase === 'swapPick') v.board.swapOptions = swapTargets().map((x) => Object.assign(mini(x), { score: x.score }));
       if (G.phase === 'swapDone') v.swapInfo = G.swapInfo;
     }
     if (G.phase === 'scores' || G.phase === 'final' || G.phase === 'ladder') v.ranking = ranking();
@@ -1880,8 +1894,8 @@
       else if (ph === 'surprise') {
         const c = B.cells[B.cell];
         h = topbar() + '<div class="center-stage surprise"><div class="cat-label">¡Casilla sorpresa!</div><div class="cat-big">' + (c.surprise === 'double' ? '¡Puntos dobles!' : '¡Intercambio!') + '</div><p>' +
-          (c.surprise === 'double' ? 'Esta pregunta vale ' + c.value * 2 + ' puntos para todos los que acierten.' : 'Si ' + esc(ch.name) + ' acierta, podrá cambiar sus puntos por los de un rival.') + '</p></div>';
-      } else if (ph === 'swapPick') head = '<div class="board-head">' + nameTag(ch) + ' ha acertado: ¿con quién cambia sus puntos?</div>';
+          (c.surprise === 'double' ? 'Esta pregunta vale ' + c.value * 2 + ' puntos para todos los que acierten.' : 'Si ' + esc(ch.name) + ' acierta, podrá cambiar sus puntos por los de un rival que falle.') + '</p></div>';
+      } else if (ph === 'swapPick') head = '<div class="board-head">' + nameTag(ch) + ' ha acertado: ¿con quién de los que han fallado cambia sus puntos?</div>';
       else if (ph === 'swapDone') {
         const s = G.swapInfo;
         h = topbar() + '<div class="center-stage surprise"><div class="cat-label">Intercambio</div><div class="cat-big small"><span style="color:' + s.a.color + '">' + esc(s.a.name) + '</span> ⇄ <span style="color:' + s.b.color + '">' + esc(s.b.name) + '</span></div>' +
@@ -1981,7 +1995,8 @@
             '<div class="tw-ava">' + (lead ? '<span class="tw-crown">👑</span>' : '') + avatar(p) + '<span class="tw-step">' + st + '</span></div></div>' +
             '<div class="tw-name">' + esc(p.name) + '</div></div>';
         }).join('') + '</div></div>' +
-        (G.qIndex === 0 ? '<div class="ladder-note">Salida según los puntos: el líder empieza en el bloque 3.</div>' : '');
+        (G.qIndex === 0 ? '<div class="ladder-note">Salida según los puntos: el líder empieza en el bloque 3.</div>' : '') +
+        (G.ladderWin ? '<div class="ladder-win">' + G.ladderWin.map(byId).filter(Boolean).map(nameTag).join(' y ') + (G.ladderWin.length > 1 ? ' ganan' : ' gana') + ' la final: <b>+' + LADDER_PTS + ' puntos</b></div>' : '');
       G.ladderShown = Object.assign({}, G.ladder);
     } else if (ph === 'final') {
       h = ceremony();
@@ -2050,8 +2065,8 @@
   // Tiempos (s) en que sube cada escalón: bronce, plata y oro; después, el resto y los botones.
   const POD_T = [7.4, 1.6, 3.8], POD_REST = 9.6;
   function ceremony() {
-    const r = ranking(), top = r.slice(0, 3), L = G.ladder;
-    const meta = (p) => L ? (p.step || 0) + '/10 peldaños · ' + p.score + ' pts' : p.score + ' pts';
+    const r = ranking(), top = r.slice(0, 3);
+    const meta = (p) => p.score + ' pts';
     const MED = [['oro', '🥇', '1º'], ['plata', '🥈', '2º'], ['bronce', '🥉', '3º']];
     const step = (i) => {
       const p = top[i]; if (!p) return '<div class="pstep empty"></div>';

@@ -240,6 +240,8 @@ html.tv body{position:fixed;top:0;left:0;width:100%;height:100%;overflow:hidden;
 .climber .cname{position:absolute;left:0;right:0;bottom:calc(var(--s) * 10% + 66px);text-align:center;font-size:28px;font-weight:900;color:var(--pc);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .fresh .climber .token{animation:hop .8s .3s ease-out both}
 @keyframes hop{0%{transform:translate(-50%,40px);opacity:0}60%{transform:translate(-50%,-20px)}100%{transform:translate(-50%,0)}}
+.ladder-win{position:absolute;left:50%;top:44%;transform:translateX(-50%);z-index:5;padding:26px 54px;border-radius:30px;background:rgba(11,15,43,.94);box-shadow:0 0 0 4px var(--gold),0 0 80px rgba(255,210,63,.5);font-size:46px;font-weight:900;white-space:nowrap}
+.ladder-win b{color:var(--gold)}
 .ladder-note{position:absolute;right:96px;top:150px;font-size:28px;font-weight:800;color:var(--muted)}
 
 /* ---- Pausa y avisos ---- */
