@@ -226,10 +226,11 @@
   function buyView() {
     var pi = priceInfo(), P = pi.P, shop = acc.shop || {};
     var open = shop.open !== false && (shop.stripe !== false || shop.paypal !== false);
-    var q = quick(), g = !!acc.guest;
+    var q = quick(), g = !!acc.guest, day = pi.offer && TVS.offerDay ? TVS.offerDay(P) : '';
     var head = '<span class="tag">' + esc(pi.offer ? (P.offerLabel || 'Oferta') : 'Licencia de por vida') + '</span>' +
       '<h1 style="margin-top:10px">Tu concurso en la tele, para siempre</h1>' +
       '<div class="price">' + (pi.offer ? '<s>' + money(P.regular, P.currency) + '</s>' : '') + '<b>' + money(pi.cur, P.currency) + '</b><span class="muted small">' + (P.vatIncluded === false ? 'IVA no incluido' : 'IVA incluido') + ' · pago único</span></div>' +
+      (day ? '<p style="margin:10px 0 0;font-family:\'Lilita One\',Arial,sans-serif;font-size:26px;line-height:1.1;color:#ffd23f">Oferta solo hasta el ' + day + '</p>' : '') +
       '<ul class="steps" style="margin-top:12px"><li>Hasta 10 concursantes con su móvil, sin descargas.</li><li>Miles de preguntas en tres niveles a la vez y retos de voz, movimiento y cámara.</li><li>Sin suscripción: pagas una vez y es tuyo.</li></ul>';
     var terms = '<label class="check" id="termsBox"><input type="checkbox" id="terms"> <span>Acepto las <a href="legal.html#condiciones" target="_blank">condiciones</a> y la <a href="legal.html#privacidad" target="_blank">privacidad</a>, y quiero la licencia al instante (al activarse se pierde el derecho de desistimiento).</span></label>';
     var buttons = open ? '<div id="mb"></div><div style="display:grid;gap:12px">' +
