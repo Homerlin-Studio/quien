@@ -33,5 +33,13 @@ window.TVS = (function () {
       return id;
     } catch (e) { return null; }
   }
-  return { on: on, C: C, rpc: rpc, settings: settings, base: base, deviceId: deviceId };
+  // Último día de la oferta («6 de enero»), o '' si no tiene o ya ha pasado en España (offerUntil = AAAA-MM-DD, inclusive).
+  function offerDay(P) {
+    var m = /^(\d{4})-(\d\d)-(\d\d)$/.exec((P && P.offerUntil) || '');
+    if (!m) return '';
+    var today = new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Madrid', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
+    if (today > P.offerUntil) return '';
+    return +m[3] + ' de ' + ['enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio', 'julio', 'agosto', 'septiembre', 'octubre', 'noviembre', 'diciembre'][m[2] - 1];
+  }
+  return { on: on, C: C, offerDay: offerDay, rpc: rpc, settings: settings, base: base, deviceId: deviceId };
 })();
