@@ -517,7 +517,7 @@
   setInterval(() => { if (status === 'closed') sendJoin(); }, 5000);
 
   let whoAt = 0, buzzLate = false;
-  const counted = () => { const c = S.phase === 'question' ? S.q && S.q.choice : S.phase === 'vote' ? S.vote && S.vote.chosen : S.phase === 'humPlay' ? S.hum && S.hum.answer : S.phase === 'dibPlay' ? S.dib && S.dib.answer : null; return c !== null && c !== undefined; };
+  const counted = () => { const c = S.phase === 'question' ? S.q && S.q.choice : S.phase === 'vote' ? S.vote && S.vote.chosen : S.phase === 'humPlay' ? S.hum && S.hum.answer : S.phase === 'dibPlay' ? S.dib && S.dib.answer : S.phase === 'imgPlay' ? S.img && S.img.answer : null; return c !== null && c !== undefined; };
   function connect() {
     joined = true;
     if (net) net.close();
@@ -566,6 +566,8 @@
         buzzState();
         risaState(prev);
         dibState(prev);
+        if (S.phase === 'imgPlay' && S.img) { deadlineFor(S.img.remain, S.img.dur); if (!prev || prev.phase !== 'imgPlay') buzz(40); }
+        if (S.phase === 'imgReveal' && S.img && (!prev || prev.phase !== 'imgReveal') && S.img.mine != null) buzz(S.img.mine ? [60, 40, 60] : 250);
         if (S.phase === 'humPlay' && S.hum) deadlineFor(S.hum.remain, 30000);
         if (S.phase === 'humPlay' && S.hum && S.hum.isHummer && (!prev || prev.phase !== 'humPlay')) buzz([100, 60, 100]);
         // Si el «sensor listo» se pierde por el camino, se reenvía hasta que la tele lo confirma.
@@ -722,6 +724,22 @@
       '<div class="pad-grid n' + D.n + '">' + Array.from({ length: D.n }, (_, i) =>
         '<button class="pad-btn' + (done && sel === i ? ' on' : '') + (done && sel !== i ? ' off' : '') + '" data-dib="' + i + '" style="--oc:' + OPT_COLORS[i] + '"' + (done || S.paused ? ' disabled' : '') + '>' + LETTERS[i] + '</button>').join('') +
       '</div><p class="sent">' + (D.answer != null ? 'Respuesta enviada' : done ? 'Enviando…' : 'Mira el dibujo y las opciones en la tele. Fallar resta 50.') + '</p></section>';
+  }
+
+  // ---------- La Imagen Misteriosa ----------
+  function imgScreen(ph) {
+    const I = S.img;
+    if (ph === 'imgPrep') return wait('Imagen ' + I.no + ' de ' + I.total, 'Mira la tele: la imagen se va a ir desvelando.');
+    if (ph === 'imgReveal') {
+      if (I.mine === undefined) return wait('Era: ' + esc(I.word), '');
+      return '<section class="block center result ' + (I.mine ? 'yes' : 'no') + '"><div class="mark">' + (I.mine ? '✓' : '✗') + '</div><h2>' +
+        (I.mine ? '¡Correcto! +' + I.mine : I.mine === 0 ? 'Fallaste' : 'Sin respuesta') + '</h2><p>' + (I.first ? '¡Has sido quien antes la ha adivinado! ' : '') + 'Era <b>' + LETTERS[I.correct] + '</b>: ' + esc(I.word) + '</p></section>';
+    }
+    const sel = I.answer != null ? I.answer : tapped(), done = sel != null;
+    return '<section class="pad" style="--lc:#ffd23f"><div class="pad-head"><span class="lvl">¿Qué es?</span>' + tbar + '</div>' +
+      '<div class="pad-grid n' + I.n + '">' + Array.from({ length: I.n }, (_, i) =>
+        '<button class="pad-btn' + (done && sel === i ? ' on' : '') + (done && sel !== i ? ' off' : '') + '" data-img="' + i + '" style="--oc:' + OPT_COLORS[i] + '"' + (done || S.paused ? ' disabled' : '') + '>' + LETTERS[i] + '</button>').join('') +
+      '</div><p class="sent">' + (I.answer != null ? 'Respuesta enviada' : done ? 'Enviando…' : 'Cuanto antes la aciertes, más puntos. Solo tienes un intento.') + '</p></section>';
   }
 
   // ---------- Piezas ----------
@@ -1000,6 +1018,9 @@
     } else if (ph.startsWith('dib') && S.dib) {
       body = dibScreen(ph);
       bare = ph === 'dibPlay';
+    } else if (ph.startsWith('img') && S.img) {
+      body = imgScreen(ph);
+      bare = ph === 'imgPlay';
     } else if (ph.startsWith('risa') && S.risa) {
       const Rr = S.risa, jn = esc(Rr.joker ? Rr.joker.name : ''), vn = esc(Rr.victim ? Rr.victim.name : '');
       if (ph === 'risaResult') {
@@ -1065,7 +1086,7 @@
   let upFor = 0;
   setInterval(() => { if (S && timeUp()) { if (!upFor) { upFor = 1; render(); } } else upFor = 0; }, 100);
   // Registro de pruebas: cada toque durante un reto de responder, aunque caiga fuera de un botón o esté apagado.
-  const LOGGED = ['question', 'vote', 'duelBet', 'humPlay', 'dibPlay', 'buzz', 'buzzAnswer'];
+  const LOGGED = ['question', 'vote', 'duelBet', 'humPlay', 'dibPlay', 'imgPlay', 'buzz', 'buzzAnswer'];
   function logTouch(x, y, via) {
     if (!S || !LOGGED.includes(S.phase) || (S.phase === 'question' && !S.q)) return;
     const el = document.elementFromPoint(x, y) || app, b = el.closest('button');
@@ -1087,7 +1108,7 @@
   // Los pulsadores de juego (A/B/C/D, pulsador, tarareo) responden al tocar, no al soltar:
   // en tablet un dedo que se desliza un poco o una pulsación larga anulaba el «click» y la
   // respuesta no llegaba a la tele.
-  const FAST = '[data-ans],[data-buzz],[data-hum],[data-dib]';
+  const FAST = '[data-ans],[data-buzz],[data-hum],[data-dib],[data-img]';
   let fastAt = 0, fastKey = '';
   app.addEventListener('pointerdown', (e) => {
     if (e.pointerType === 'mouse' && e.button !== 0) return;
@@ -1176,6 +1197,7 @@
     else if (d.nomic) sure({ t: 'karaReady', ok: false });
     else if (d.vmic) { b.disabled = true; micOn().then((ok) => { if (S) { micSentFor = S.round + ':' + (S.mic ? S.mic.kind : ''); if (ok) lateAt = Date.now(); sure({ t: 'micReady', ok }); } lastHtml = ''; render(); }); }
     else if (d.dib != null) { press({ t: 'dibA', c: Number(d.dib) }, Number(d.dib)); buzz(30); b.classList.add('on'); app.querySelectorAll('[data-dib]').forEach((x) => { x.disabled = true; if (x !== b) x.classList.add('off'); }); }
+    else if (d.img != null) { press({ t: 'imgA', c: Number(d.img) }, Number(d.img)); buzz(30); b.classList.add('on'); app.querySelectorAll('[data-img]').forEach((x) => { x.disabled = true; if (x !== b) x.classList.add('off'); }); }
     else if (d.dibc != null) { dibTool.c = Number(d.dibc); lastHtml = ''; render(); }
     else if (d.dibw != null) { dibTool.w = Number(d.dibw); lastHtml = ''; render(); }
     else if (d.dibundo) dibUndo();
