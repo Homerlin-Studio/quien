@@ -940,6 +940,7 @@
       } else if (H.isHummer) {
         body = '<section class="block center hum-card"><div class="kicker">' + (ph === 'humPrep' ? 'Tu canción secreta' : '¡Tararea ya!') + '</div>' +
           '<h2 class="huge">' + esc(H.song.t) + '</h2><p class="song-name">' + esc(H.song.a) + '</p>' + (ph === 'humPlay' ? tbar : '') +
+          (ph === 'humPrep' && H.swaps > 0 ? '<button class="big" data-humswap="1"' + (S.paused ? ' disabled' : '') + '>No la conozco: dame otra</button><p class="muted">' + (H.swaps === 1 ? 'Puedes cambiar 1 vez' : 'Puedes cambiar ' + H.swaps + ' veces') + '</p>' : '') +
           '<p class="muted">Solo «na, na, na»: sin letra, sin gestos y sin decir el título. Si nadie la adivina, pierdes 100 puntos.</p></section>';
       } else if (ph === 'humPrep') body = wait('Atento', esc(H.hummer.name) + ' va a tararear una canción. Prepárate para adivinarla.');
       else {
@@ -1109,7 +1110,7 @@
   function keyOf(b) { return Object.keys(b.dataset).map((k) => k + b.dataset[k]).join(); }
   // Votos, apuestas y elecciones responden al levantar el dedo. El «click» del navegador se anula si el dedo
   // tiembla o se queda apoyado un momento: el botón se hundía y a la tele no le llegaba nada.
-  const TAP = '[data-vote],[data-on],[data-amt],[data-bet],[data-rival],[data-cat],[data-cell],[data-swap],[data-back],[data-dibc],[data-dibw],[data-dibundo],[data-dibclear]';
+  const TAP = '[data-vote],[data-on],[data-amt],[data-bet],[data-rival],[data-cat],[data-cell],[data-swap],[data-back],[data-dibc],[data-dibw],[data-dibundo],[data-dibclear],[data-humswap]';
   // Se mira con eventos táctiles: los de puntero se cancelan en cuanto el navegador cree que se quiere desplazar.
   let down = null, tapAt = 0;
   app.addEventListener('touchstart', (e) => {
@@ -1180,6 +1181,7 @@
     else if (d.dibw != null) { dibTool.w = Number(d.dibw); lastHtml = ''; render(); }
     else if (d.dibundo) dibUndo();
     else if (d.dibclear) dibClear();
+    else if (d.humswap) { press({ t: 'humSwap' }, 'swap'); buzz(30); b.disabled = true; }
     else if (d.hum != null) { press({ t: 'hum', c: Number(d.hum) }, Number(d.hum)); buzz(30); b.classList.add('on'); app.querySelectorAll('[data-hum]').forEach((x) => { x.disabled = true; if (x !== b) x.classList.add('off'); }); }
   }
 
