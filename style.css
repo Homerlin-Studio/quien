@@ -272,6 +272,9 @@ html.phone .big{display:block;width:100%;margin-top:22px;border:0;border-radius:
   background:linear-gradient(180deg,var(--gold),var(--gold2));box-shadow:0 5px 0 #b86a00}
 html.phone .big:active{transform:translateY(3px);box-shadow:0 2px 0 #b86a00}
 html.phone .big.go{margin-top:28px}
+html.phone .sent.pend{margin:18px 0 0;color:var(--gold)}
+html.phone .big.go.pend{margin-top:10px;animation:pend 1s ease-in-out infinite alternate}
+@keyframes pend{to{box-shadow:0 5px 0 #b86a00,0 0 0 5px rgba(255,255,255,.75)}}
 html.phone .muted{color:var(--muted);font-size:15px}
 html.phone .muted a{color:var(--turq)}
 html.phone .swatches{display:grid;grid-template-columns:repeat(5,48px);justify-content:space-between;gap:12px 8px}

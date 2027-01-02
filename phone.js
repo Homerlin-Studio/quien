@@ -817,7 +817,8 @@
       else body = '<section class="block"><div class="kicker">' + esc(D.cat) + '</div><h2 class="huge">¿Quién gana el duelo?</h2>' + tbar +
         '<div class="choices">' + [D.a, D.b].map((o) => who(o, 'data-on="' + esc(o.id) + '"', betOn === o.id)).join('') + '</div>' +
         '<label>Cuánto apuestas</label><div class="amounts">' + [25, 50, 100].map((a) => '<button class="amt' + (betAmt === a ? ' on' : '') + '" data-amt="' + a + '">' + a + '</button>').join('') + '</div>' +
-        '<button class="big go" data-bet="1"' + (betOn ? '' : ' disabled') + '>Apostar</button></section>';
+        (betOn ? '<p class="sent pend">Aún no está enviada. Confírmala aquí:</p>' : '') +
+        '<button class="big go' + (betOn ? ' pend' : '') + '" data-bet="1"' + (betOn ? '' : ' disabled') + '>' + (betOn ? 'Apostar ' + betAmt + ' por ' + esc(betOn === D.a.id ? D.a.name : D.b.name) : 'Apostar') + '</button></section>';
     } else if (ph === 'duelResult') {
       const bt = D.bet;
       body = wait(D.winner ? 'Gana ' + esc(D.winner) : 'Empate', esc(D.a.name) + ' ' + D.okA + ' – ' + D.okB + ' ' + esc(D.b.name) +
@@ -1034,11 +1035,12 @@
   // Al acabar su tiempo se apagan los botones: antes seguían encendiéndose y la tele ya no contaba la respuesta.
   let upFor = 0;
   setInterval(() => { if (S && timeUp()) { if (!upFor) { upFor = 1; render(); } } else upFor = 0; }, 100);
-  // Registro de pruebas: cada toque sobre una respuesta, aunque el botón esté apagado.
+  // Registro de pruebas: cada toque durante un reto de responder, aunque caiga fuera de un botón o esté apagado.
+  const LOGGED = ['question', 'vote', 'duelBet', 'humPlay', 'dibPlay', 'buzz', 'buzzAnswer'];
   document.addEventListener('pointerdown', (e) => {
-    if (!S || !S.q || S.phase !== 'question') return;
-    const b = (document.elementFromPoint(e.clientX, e.clientY) || app).closest('.pad-btn');
-    if (b) dg('toque', { c: Number(b.dataset.ans), apagado: b.disabled, left: deadline - Date.now() });
+    if (!S || !LOGGED.includes(S.phase) || (S.phase === 'question' && !S.q) || (S.dib && S.dib.isDrawer)) return;
+    const b = (document.elementFromPoint(e.clientX, e.clientY) || app).closest('button');
+    dg('toque', { fase: S.phase, b: b ? keyOf(b) : null, apagado: b ? b.disabled : null, left: deadline - Date.now() });
   }, true);
 
 
@@ -1059,12 +1061,34 @@
     fastKey = keyOf(b); fastAt = Date.now();
     act(b);
   });
-  app.addEventListener('contextmenu', (e) => { if (e.target.closest(FAST)) e.preventDefault(); });
-  function keyOf(b) { const d = b.dataset; return d.ans != null ? 'a' + d.ans : d.buzz != null ? 'b' : d.dib != null ? 'd' + d.dib : 'h' + d.hum; }
+  app.addEventListener('contextmenu', (e) => { if (e.target.closest(FAST + ',' + TAP)) e.preventDefault(); });
+  function keyOf(b) { return Object.keys(b.dataset).map((k) => k + b.dataset[k]).join(); }
+  // Votos, apuestas y elecciones responden al levantar el dedo. El «click» del navegador se anula si el dedo
+  // tiembla o se queda apoyado un momento: el botón se hundía y a la tele no le llegaba nada.
+  const TAP = '[data-vote],[data-on],[data-amt],[data-bet],[data-rival],[data-cat],[data-cell],[data-swap],[data-back]';
+  // Se mira con eventos táctiles: los de puntero se cancelan en cuanto el navegador cree que se quiere desplazar.
+  let down = null, tapAt = 0;
+  app.addEventListener('touchstart', (e) => {
+    const t = e.changedTouches[0], b = e.target.closest(TAP);
+    if (b && !b.disabled) down = { id: t.identifier, key: keyOf(b), x: t.clientX, y: t.clientY, top: scrollY, pk: S && S.pk };
+  }, { passive: true });
+  document.addEventListener('touchcancel', () => { down = null; });
+  document.addEventListener('touchend', (e) => {
+    const d = down, t = d && [...e.changedTouches].find((x) => x.identifier === d.id);
+    if (!t) return;
+    down = null;
+    // Si la página se ha desplazado, no era una pulsación.
+    if (!S || d.pk !== S.pk || Math.abs(scrollY - d.top) > 8 || Math.hypot(t.clientX - d.x, t.clientY - d.y) > 40) return;
+    const at = document.elementFromPoint(t.clientX, t.clientY), b = at && at.closest(TAP);
+    if (!b || b.disabled || keyOf(b) !== d.key) return;
+    tapAt = Date.now();
+    act(b);
+  });
   app.addEventListener('click', (e) => {
     const b = e.target.closest('button');
     if (!b || b.disabled) return;
     if (b.matches(FAST) && keyOf(b) === fastKey && Date.now() - fastAt < 1500) return; // ya atendida al tocar
+    if (b.matches(TAP) && Date.now() - tapAt < 500) return; // ídem; y si la pantalla cambió al tocar, que no pulse lo que hay debajo
     act(b);
   });
   function act(b) {
