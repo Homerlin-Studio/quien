@@ -1040,8 +1040,9 @@
   // ---------- Tararéalo ----------
   const HUM_MS = 30000;
   function humStart() {
-    const ids = online().slice().sort((a, b) => a.score - b.score).map((p) => p.id).slice(0, 6);
-    G.hum = { order: ids, i: -1, used: [], hummer: null, song: null, opts: [], correct: 0, answers: {}, last: null };
+    // Tararean todos, del último del marcador al primero.
+    const ids = G.players.slice().sort((a, b) => a.score - b.score).map((p) => p.id);
+    G.hum = { order: ids, late: [], i: -1, used: [], hummer: null, song: null, opts: [], correct: 0, answers: {}, last: null };
     humNext();
   }
   // Los niños tararean canciones infantiles; el resto, éxitos para todos los públicos.
@@ -1051,7 +1052,12 @@
     H.i++;
     if (H.i >= H.order.length) return roundEnd();
     const p = byId(H.order[H.i]);
-    if (!p || !p.online) return humNext();
+    if (!p) return humNext();
+    if (!p.online) {
+      // Sin conexión cuando le toca: pasa al final de la cola, una sola vez.
+      if (!H.late.includes(p.id)) { H.late.push(p.id); H.order.splice(H.i, 1); H.order.push(p.id); H.i--; }
+      return humNext();
+    }
     let h = [];
     try { h = JSON.parse(localStorage.getItem('qls-hummed') || '[]'); } catch (e) {}
     const pool = humPool(p.level);
