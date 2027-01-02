@@ -252,14 +252,15 @@
     else if (m.t === 'swap' && G.phase === 'swapPick' && !G.paused && B && p.id === B.chooser) { G.onEnd = null; doSwap(m.target); }
     else if (m.t && m.t.startsWith('risa')) risaMessage(p, m);
     else if (m.t && m.t.startsWith('dib')) dibMessage(p, m);
+    else if (m.t === 'imgA') imgAnswer(p, m);
     else if (K && p.id === K.singer) karaMessage(m);
     if (PRESS.includes(m.t) && G.pk === pk && !counted(p)) ignored(p, m, G.paused ? 'en pausa' : 'no cuenta');
   }
   // Pulsaciones de juego. Si la tele no da por buena una, se lo dice al móvil para que no la deje encendida.
-  const PRESS = ['answer', 'buzz', 'hum', 'dibA', 'vote'];
+  const PRESS = ['answer', 'buzz', 'hum', 'dibA', 'imgA', 'vote'];
   function counted(p) {
     const ph = G.phase;
-    return ph === 'question' ? p.answer !== null : ph === 'vote' ? !!p.vote : ph === 'humPlay' ? !!(G.hum && G.hum.answers[p.id]) : ph === 'dibPlay' ? !!(G.dib && G.dib.answers[p.id]) : false;
+    return ph === 'question' ? p.answer !== null : ph === 'vote' ? !!p.vote : ph === 'humPlay' ? !!(G.hum && G.hum.answers[p.id]) : ph === 'dibPlay' ? !!(G.dib && G.dib.answers[p.id]) : ph === 'imgPlay' ? !!(G.img && G.img.answers[p.id]) : false;
   }
   function ignored(p, m, why) {
     const L = G.phase === 'question' && G.cur && G.cur.levels[levelFor(p)];
@@ -361,6 +362,9 @@
       if (n < 2 && !G.test) return jump(dibBest);
       if (id === Db.cur && ph !== 'dibReveal') return jump(dibNext);
       if (ph === 'dibPlay' && dibGuessers().every((x) => Db.answers[x.id])) soon();
+    } else if (r === 16 && G.img) {
+      delete G.img.answers[id];
+      if (ph === 'imgPlay' && n && online().every((x) => G.img.answers[x.id])) soon();
     }
     if (ph === 'sensePrep' && n && online().every((x) => G.sense.ready[x.id] === 'ok')) soon();
     if (ph === 'micPrep' && n && online().every((x) => G.mic.ready[x.id] === 'ok')) soon();
@@ -390,7 +394,7 @@
   }
   function soundFor(phase) {
     if (!A.unlocked) return;
-    const music = { dibPrep: 'vote', dibPlay: 'think', risaPrep: 'vote', risaPlay: 'think', micPrep: 'vote', humPrep: 'vote', lobby: 'lobby', ensayo: 'lobby', karaPrep: 'vote', buzz: 'think', sensePrep: 'vote', statDance: 'rock', pulsoPlay: 'think', pulsoCal: 'vote', vote: 'vote', question: 'think', duelPick: 'vote', duelBet: 'vote', boardPick: 'vote', swapPick: 'vote', scores: 'party', ladder: 'think' };
+    const music = { imgPrep: 'vote', imgPlay: 'think', dibPrep: 'vote', dibPlay: 'think', risaPrep: 'vote', risaPlay: 'think', micPrep: 'vote', humPrep: 'vote', lobby: 'lobby', ensayo: 'lobby', karaPrep: 'vote', buzz: 'think', sensePrep: 'vote', statDance: 'rock', pulsoPlay: 'think', pulsoCal: 'vote', vote: 'vote', question: 'think', duelPick: 'vote', duelBet: 'vote', boardPick: 'vote', swapPick: 'vote', scores: 'party', ladder: 'think' };
     if (phase === 'intro') { A.music(null); A.sfx('intro'); }
     else if (phase === 'reveal') { A.music(null); A.sfx('reveal'); A.sfx(G.anyRight ? 'right' : 'wrong'); }
     else if (phase === 'surprise' || phase === 'duelResult' || phase === 'swapDone') { A.music(null); A.sfx('intro'); }
@@ -403,7 +407,7 @@
     else if (phase === 'notaResult' || phase === 'ascResult') { A.music(null); A.sfx('win'); }
     else if (phase === 'buzzAnswer') { A.music(null); A.sfx('buzzer'); }
     else if (phase === 'risaTurn') { A.music(null); A.sfx('intro'); }
-    else if (phase === 'dibReveal') { A.music(null); A.sfx('reveal'); A.sfx(G.anyRight ? 'right' : 'wrong'); }
+    else if (phase === 'dibReveal' || phase === 'imgReveal') { A.music(null); A.sfx('reveal'); A.sfx(G.anyRight ? 'right' : 'wrong'); }
     else if (phase === 'dibAward') { A.music(null); A.sfx(G.anyRight ? 'win' : 'wrong'); }
     else if (phase === 'risaCount') { A.music(null); A.sfx('tick'); }
     else if (phase === 'risaResult') { A.music(null); A.sfx(G.risa && G.risa.last && G.risa.last.laughed == null ? 'wrong' : 'win'); }
@@ -457,7 +461,7 @@
   function startSoundWhenReady(n) {
     if (!A.unlocked) { if (n < 50) setTimeout(() => startSoundWhenReady(n + 1), 100); else soundWait = false; return; }
     soundWait = false; A.preload();
-    setTimeout(() => { if (!['reveal', 'intro', 'surprise', 'duelResult', 'swapDone', 'final', 'karaSing', 'karaResult', 'buzzAnswer', 'buzzReveal', 'buzzWinner', 'statFreeze', 'statResult', 'statWinner', 'pulsoEnd', 'pulsoResult', 'humReveal', 'ecoResult', 'ecoWinner', 'ecoTurn', 'notaTurn', 'notaShow', 'ascTurn', 'ascShow', 'notaResult', 'ascResult', 'dibReveal', 'dibAward'].concat(VOICE_QUIET).includes(G.phase)) soundFor(G.phase); render(); }, 60);
+    setTimeout(() => { if (!['reveal', 'intro', 'surprise', 'duelResult', 'swapDone', 'final', 'karaSing', 'karaResult', 'buzzAnswer', 'buzzReveal', 'buzzWinner', 'statFreeze', 'statResult', 'statWinner', 'pulsoEnd', 'pulsoResult', 'humReveal', 'ecoResult', 'ecoWinner', 'ecoTurn', 'notaTurn', 'notaShow', 'ascTurn', 'ascShow', 'notaResult', 'ascResult', 'dibReveal', 'dibAward', 'imgReveal'].concat(VOICE_QUIET).includes(G.phase)) soundFor(G.phase); render(); }, 60);
   }
   function endPhase() { const f = G.onEnd; G.onEnd = null; if (f) f(); }
   function remaining() { return G.paused ? G.pauseLeft : Math.max(0, G.phaseEnd - Date.now()); }
@@ -498,7 +502,7 @@
     G.players.forEach((p) => { p.score = 0; p.last = null; });
     deck.used = new Set();
     G.paused = false; G.cur = null; G.duel = null; G.board = null; G.ladder = null; G.champion = null; G.kara = null; G.buzz = null;
-    G.hum = G.eco = G.nota = G.asc = G.mic = G.dib = null;
+    G.hum = G.eco = G.nota = G.asc = G.mic = G.dib = G.img = null;
     G.cfg = false; G.order = null;
     const o = order();
     if (!o.length) return render();
@@ -539,7 +543,7 @@
     if (r === 9) G.pulso = null;
     if (r === 7) G.buzz = { alive: online().map((p) => p.id), out: [], q: 0, buzzer: null, last: null, winners: [], bonus: 0 };
     if (r === 6) G.kara = { done: [], used: [], take: 0, singer: null, song: null, results: [] };
-    G.risa = null; G.dib = null;
+    G.risa = null; G.dib = null; G.img = null;
     G.hum = r === 10 ? G.hum : null; G.eco = null; G.nota = null; G.asc = null; G.mic = null;
     setPhase('intro', G.howOn && ROUNDS[r].how ? 11000 : 5000, roundStep);
   }
@@ -558,6 +562,7 @@
     else if (r === 10) humStart();
     else if (r === 14) risaStart();
     else if (r === 15) dibStart();
+    else if (r === 16) imgStart();
     else if (VOICE.includes(r)) micNext();
     else ladderNext();
   }
@@ -642,6 +647,7 @@
       setTimeout(() => { if (G.phase === 'question' && !G.paused) endPhase(); }, 600);
     if (G.phase === 'vote' && on.every((p) => p.vote))
       setTimeout(() => { if (G.phase === 'vote' && !G.paused) endPhase(); }, 600);
+    if (G.phase === 'imgPlay' && G.img) imgAllDone();
   }
 
   function endQuestion() {
@@ -1565,6 +1571,145 @@
       (ph === 'dibPlay' ? '<div class="bar"><i data-timer="phase"></i></div>' : '') + '</article></div>' + atriles(ph);
   }
 
+  // ---------- La Imagen Misteriosa ----------
+  // La misma imagen y las mismas opciones para todos. Se desvela de cuatro formas distintas y cada uno tiene
+  // un solo intento: el acierto vale de 200 (al empezar) a 50 (al final). Fallar no resta, pero deja fuera.
+  // Las imágenes están en imagenes.js (todas de dominio público o CC0; procedencia en img/misterio/FUENTES.md).
+  const IMG_N = 6, IMG_PREP = 4000, IMG_PLAY = 25000, IMG_MAX = 200, IMG_MIN = 50, IMG_MODES = ['zoom', 'pixel', 'blur', 'tiles'];
+  const IMG_TXT = { zoom: 'Se aleja poco a poco', pixel: 'Cada vez con más detalle', blur: 'De borrosa a nítida', tiles: 'Casilla a casilla' };
+  const imgWorth = (ms) => Math.round(IMG_MAX - (IMG_MAX - IMG_MIN) * Math.max(0, Math.min(1, ms / IMG_PLAY)));
+  function imgStart() {
+    let h = [];
+    try { h = JSON.parse(localStorage.getItem('qls-imgs') || '[]'); } catch (e) {}
+    // Primero las que no han salido en esta tele; después, las que hace más tiempo que salieron.
+    const fresh = shuffle(QLS_IMAGENES.filter((x) => !h.includes(x.id)));
+    const old = h.map((id) => QLS_IMAGENES.find((x) => x.id === id)).filter(Boolean);
+    const I = G.img = { queue: [], spare: fresh.concat(old), i: -1, cur: null, mode: '', opts: [], correct: 0, answers: {}, last: null, pics: {}, modes: [], tiles: [] };
+    while (I.modes.length < IMG_N) I.modes = I.modes.concat(shuffle(IMG_MODES.slice()));
+    // Dos de reserva, por si alguna no se descarga.
+    for (let k = 0; k < IMG_N + 2; k++) imgQueue();
+    imgNext();
+  }
+  // Pide la siguiente imagen de la lista, para que esté descargada antes de que le toque.
+  function imgQueue() {
+    const I = G.img, x = I.spare.shift();
+    if (!x) return;
+    const im = new Image();
+    im.onload = () => { I.pics[x.id] = im; };
+    im.onerror = () => { I.queue = I.queue.filter((y) => y !== x); if (G.img === I) { diag('tele', 'imagenNoCarga', { id: x.id }); imgQueue(); } };
+    im.src = 'img/misterio/' + x.id + '.jpg';
+    I.queue.push(x);
+  }
+  function imgNext() {
+    const I = G.img;
+    I.i++;
+    if (I.i >= IMG_N) return roundEnd();
+    Object.assign(I, { cur: null, answers: {}, last: null, mode: I.modes[I.i], tries: 0 });
+    setPhase('imgPrep', IMG_PREP, imgPlay);
+  }
+  function imgPlay() {
+    const I = G.img, x = I.queue.find((y) => I.pics[y.id]);
+    // Con internet lento se espera un poco más; si no llega ninguna imagen, el reto acaba y la partida sigue.
+    if (!x) { if (I.tries++ < 5) return setPhase('imgPrep', 3000, imgPlay); return roundEnd(); }
+    I.queue = I.queue.filter((y) => y !== x);
+    const same = QLS_IMAGENES.filter((y) => y.g === x.g && y.t !== x.t && !(x.no || []).includes(y.t) && !(y.no || []).includes(x.t));
+    const opts = shuffle([x.t].concat(shuffle(Array.from(new Set(same.map((y) => y.t)))).slice(0, 3)));
+    Object.assign(I, { cur: x, opts, correct: opts.indexOf(x.t), tiles: shuffle(Array.from({ length: 24 }, (_, k) => k)) });
+    try {
+      const h = JSON.parse(localStorage.getItem('qls-imgs') || '[]').filter((id) => id !== x.id);
+      h.push(x.id); localStorage.setItem('qls-imgs', JSON.stringify(h));
+    } catch (e) {}
+    setPhase('imgPlay', IMG_PLAY, imgReveal);
+  }
+  function imgAnswer(p, m) {
+    const I = G.img, c = m.c;
+    if (!I || G.phase !== 'imgPlay' || G.paused || I.answers[p.id] || typeof c !== 'number' || !I.opts[c]) return;
+    I.answers[p.id] = { c, at: IMG_PLAY - remaining() };
+    A.sfx('answer'); render(); sync(); imgAllDone();
+  }
+  function imgAllDone() {
+    const I = G.img, on = online();
+    if (on.length && on.every((x) => I.answers[x.id])) setTimeout(() => { if (G.img === I && G.phase === 'imgPlay' && !G.paused && online().every((x) => I.answers[x.id])) endPhase(); }, 900);
+  }
+  function imgReveal() {
+    const I = G.img, res = {};
+    let n = 0, first = null;
+    online().forEach((p) => {
+      const a = I.answers[p.id];
+      if (!a) { res[p.id] = null; return; }
+      if (a.c !== I.correct) { res[p.id] = 0; return; }
+      const pts = imgWorth(a.at);
+      p.score += pts; res[p.id] = pts; n++;
+      if (!first || a.at < first.at) first = { id: p.id, at: a.at };
+    });
+    I.last = { res, n, first: first && first.id };
+    G.anyRight = n > 0;
+    setPhase('imgReveal', 6500, imgNext);
+  }
+  // Pinta la imagen tal como toca en este instante. Todo con drawImage a tamaños pequeños: los filtros
+  // de CSS (blur) van a tirones en el navegador de muchas teles.
+  const imgTmp = document.createElement('canvas');
+  function imgPaint() {
+    const I = G.img, cv = document.getElementById('imgCv');
+    if (!I || !cv || !I.cur) return;
+    const pic = I.pics[I.cur.id], cx = cv.getContext('2d'), W = cv.width, H = cv.height;
+    const f = G.phase === 'imgReveal' ? 1 : Math.max(0, Math.min(1, 1 - remaining() / IMG_PLAY)), iw = pic.naturalWidth, ih = pic.naturalHeight;
+    cx.imageSmoothingEnabled = true;
+    const small = (w) => {
+      const h = Math.max(1, Math.round(w * H / W));
+      imgTmp.width = w; imgTmp.height = h;
+      const t = imgTmp.getContext('2d'); t.imageSmoothingEnabled = true; t.imageSmoothingQuality = 'high';
+      t.drawImage(pic, 0, 0, w, h);
+      return h;
+    };
+    if (f >= 1) cx.drawImage(pic, 0, 0, W, H);
+    else if (I.mode === 'zoom') {
+      const z = Math.pow(9, 1 - f), w = iw / z, h = ih / z, c = I.cur.f || [50, 50];
+      const at = (c0, full, part) => Math.max(0, Math.min(full - part, c0 / 100 * full - part / 2));
+      cx.drawImage(pic, at(c[0], iw, w), at(c[1], ih, h), w, h, 0, 0, W, H);
+    } else if (I.mode === 'pixel') {
+      const w = Math.round(6 * Math.pow(18, f)), h = small(w);
+      cx.imageSmoothingEnabled = false; cx.drawImage(imgTmp, 0, 0, w, h, 0, 0, W, H);
+    } else if (I.mode === 'blur') {
+      const w = Math.round(5 * Math.pow(18, f)), h = small(w);
+      cx.drawImage(imgTmp, 0, 0, w, h, 0, 0, W, H);
+    } else {
+      cx.drawImage(pic, 0, 0, W, H);
+      const shown = f * 24, tw = W / 6, th = H / 4;
+      I.tiles.forEach((k, i) => {
+        const a = Math.max(0, Math.min(1, 1 - (shown - i) * 2.5));
+        if (!a) return;
+        cx.globalAlpha = a; cx.fillStyle = (k + Math.floor(k / 6)) % 2 ? '#1b2466' : '#26318a';
+        cx.fillRect((k % 6) * tw, Math.floor(k / 6) * th, tw + 1, th + 1);
+      });
+      cx.globalAlpha = 1;
+    }
+    const w = document.getElementById('imgWorth');
+    if (w) w.textContent = imgWorth(IMG_PLAY - remaining());
+  }
+  // 20 imágenes por segundo bastan y no ahogan a las teles modestas.
+  setInterval(() => { if (G.phase === 'imgPlay' && !G.paused) imgPaint(); }, 50);
+  function renderImg(ph) {
+    const I = G.img;
+    if (ph === 'imgPrep') {
+      return topbar() + '<div class="center-stage"><div class="cat-label">Imagen ' + (I.i + 1) + ' de ' + IMG_N + '</div><div class="cat-big small">¡Atentos a la pantalla!</div>' +
+        '<p>' + (I.tries ? 'Cargando la imagen…' : IMG_TXT[I.mode] + '. Solo tienes un intento.') + '</p>' + timerBar() + '</div>' + atriles(ph);
+    }
+    const opts = '<ul class="opts">' + I.opts.map((w, i) => {
+      const st = ph === 'imgReveal' ? (i === I.correct ? ' right' : ' wrong') : '';
+      return '<li class="opt' + st + '" style="--oc:' + OPT_COLORS[i] + '"><b>' + LETTERS[i] + '</b><span>' + esc(w) + '</span></li>';
+    }).join('') + '</ul>';
+    let top = '<div class="img-worth">Ahora vale <b id="imgWorth">' + imgWorth(IMG_PLAY - remaining()) + '</b></div>';
+    if (ph === 'imgReveal') {
+      const fp = I.last.first && byId(I.last.first);
+      top = '<div class="dib-res ' + (fp ? 'ok' : 'bad') + '"' + (fp ? ' style="--pc:' + fp.color + '"' : '') + '>' +
+        (fp ? (I.last.n > 1 ? 'El más rápido: ' : 'La adivina ') + '<b>' + esc(fp.name) + '</b> +' + I.last.res[fp.id] : 'Nadie la ha adivinado') + '</div>';
+    }
+    return topbar() + '<div class="dib-play"><div class="img-frame"><canvas id="imgCv" width="960" height="640"></canvas></div>' +
+      '<article class="panel dib-side img-side" style="--lc:#ffd23f">' + top + opts +
+      (ph === 'imgPlay' ? '<div class="bar"><i data-timer="phase"></i></div>' : '') + '</article></div>' + atriles(ph);
+  }
+
   // ---------- Lo que ve cada móvil ----------
   function ranking() {
     const L = G.ladder;
@@ -1649,6 +1794,11 @@
       if (v.dib.isDrawer && G.phase !== 'dibReveal') v.dib.word = Db.word;
       if (G.phase === 'dibReveal' && Db.last) Object.assign(v.dib, { correct: Db.correct, word: Db.word, mine: Db.last.res[p.id], pen: Db.last.pen, nOk: Db.last.n });
       if (G.phase === 'dibAward' && Db.award) v.dib.award = { pts: DIB_BEST, wins: Db.award.wins.map((i) => mini(byId(Db.gallery[i].id))).filter(Boolean), mine: Db.award.wins.some((i) => Db.gallery[i].id === p.id) };
+    }
+    const I = G.img;
+    if (I && G.round === 16) {
+      v.img = { no: I.i + 1, total: IMG_N, n: I.opts.length, remain: remaining(), dur: IMG_PLAY, answer: I.answers[p.id] ? I.answers[p.id].c : null };
+      if (G.phase === 'imgReveal' && I.last) Object.assign(v.img, { correct: I.correct, word: I.cur.t, mine: I.last.res[p.id], first: I.last.first === p.id });
     }
     const S2 = G.asc;
     if (S2 && G.round === 13) {
@@ -1773,6 +1923,12 @@
         else if (mode === 'dibReveal') { const r = Db.last.res[p.id]; status = r > 0 ? '<b class="ok">+' + r + '</b>' : r ? '<b class="bad">' + r + '</b>' : '<b class="bad">Sin respuesta</b>'; }
         else status = '<span>Atento</span>';
       }
+      else if (G.round === 16 && G.img && mode.startsWith('img')) {
+        const I = G.img, r = mode === 'imgReveal' ? I.last.res[p.id] : null;
+        if (mode === 'imgPlay') status = I.answers[p.id] ? '<b class="ok">Respondido</b>' : '<span>Mirando…</span>';
+        else if (mode === 'imgReveal') status = r ? '<b class="ok">+' + r + '</b>' : '<b class="bad">' + (r === 0 ? 'Falla' : 'Sin respuesta') + '</b>';
+        else status = '<span>Atento</span>';
+      }
       else if (G.round === 11 && G.eco && mode.startsWith('eco')) {
         const E = G.eco;
         if (!E.players.includes(p.id)) { dim = true; status = '<b class="bad">Sin micro</b>'; }
@@ -1820,6 +1976,7 @@
     else if (G.round === 10 && G.hum) info = 'Turno ' + Math.min(G.hum.i + 1, G.hum.order.length) + ' de ' + G.hum.order.length;
     else if (G.round === 11 && G.eco) info = 'Turno ' + Math.min(G.eco.i + 1, G.eco.order.length) + ' de ' + G.eco.order.length + (G.eco.cur ? ' · Melodía de ' + G.eco.n + ' notas' : '');
     else if (G.round === 15 && G.dib) info = G.phase === 'dibAward' ? 'Premio al dibujo más claro' : 'Turno ' + Math.min(G.dib.i + 1, G.dib.order.length) + ' de ' + G.dib.order.length;
+    else if (G.round === 16 && G.img) info = 'Imagen ' + Math.min(G.img.i + 1, IMG_N) + ' de ' + IMG_N;
     else if (G.round === 14 && G.risa) info = 'Turno ' + Math.min(G.risa.i + 1, G.risa.pairs.length) + ' de ' + G.risa.pairs.length;
     else if (G.round === 13 && G.asc) info = 'Turno ' + Math.min(G.asc.i + 1, G.asc.order.length) + ' de ' + G.asc.order.length;
     else if (G.round === 12 && G.nota) info = 'Turno ' + Math.min(G.nota.i + 1, G.nota.order.length) + ' de ' + G.nota.order.length;
@@ -2111,6 +2268,8 @@
       h = renderRisa(ph);
     } else if (ph.startsWith('dib') && G.dib) {
       h = renderDib(ph);
+    } else if (ph.startsWith('img') && G.img) {
+      h = renderImg(ph);
     } else if (ph === 'buzz' || ph === 'buzzAnswer' || ph === 'buzzReveal') {
       h = renderBuzz(ph);
     } else if (ph === 'buzzWinner') {
@@ -2176,13 +2335,14 @@
     if (G.netError) h += '<div class="net-banner">Sin conexión con el servidor de la sala. Reintentando…</div>';
     const hint = G.ensayo ? (ph === 'karaSing' ? 'Atrás: parar' : '') : 'Atrás: pausa';
     if (ph !== 'lobby' && ph !== 'final' && !G.paused && hint) h += '<div class="hint">' + hint + '</div>';
-    const key = ph + '|' + G.round + '|' + G.qIndex + '|' + (D ? D.n : '') + '|' + (B ? B.turn : '') + '|' + (G.kara ? G.kara.take + G.kara.song : '') + '|' + (G.buzz ? G.buzz.q + '.' + G.buzz.out.length : '') + '|' + (G.stat ? G.stat.stop + '.' + (G.stat.count || 0) : '') + '|' + (G.hum ? G.hum.i : '') + '|' + (G.eco ? G.eco.take : '') + '|' + (G.nota ? G.nota.take : '') + '|' + (G.asc ? G.asc.take : '') + '|' + (G.dib ? G.dib.take : '');
+    const key = ph + '|' + G.round + '|' + G.qIndex + '|' + (D ? D.n : '') + '|' + (B ? B.turn : '') + '|' + (G.kara ? G.kara.take + G.kara.song : '') + '|' + (G.buzz ? G.buzz.q + '.' + G.buzz.out.length : '') + '|' + (G.stat ? G.stat.stop + '.' + (G.stat.count || 0) : '') + '|' + (G.hum ? G.hum.i : '') + '|' + (G.eco ? G.eco.take : '') + '|' + (G.nota ? G.nota.take : '') + '|' + (G.asc ? G.asc.take : '') + '|' + (G.dib ? G.dib.take : '') + '|' + (G.img ? G.img.i : '');
     const fresh = key !== lastKey;
     lastKey = key; lastPh = ph;
     stage.className = 'screen ph-' + ph + ' r' + G.round + (fresh ? ' fresh' : '') + (G.paused ? ' paused' : '');
     if (ph === 'final') h += confetti(fresh ? POD_T[0] : 0);
     stage.innerHTML = h;
     dibRepaint();
+    imgPaint();
     risaVidPlace();
     applyFocus();
     paintTimers();

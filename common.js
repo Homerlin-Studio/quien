@@ -29,13 +29,14 @@ window.QLS = {
     13: { kind: 'voz', min: 1, name: 'El ascensor', rule: 'Por turnos. Tu voz mueve la bola: más aguda, sube; más grave, baja; en silencio, se queda a la misma altura. Cruza los túneles sin chocar. Ranking final: quien llegue antes a la meta gana 300.', how: [['⬆️', 'Voz aguda: sube'], ['⬇️', 'Voz grave: baja'], ['🧱', 'Cruza los túneles']] },
     14: { kind: 'cam', min: 2, name: 'No te rías', rule: 'Por parejas. El gracioso apunta la cámara trasera de su móvil a la cara de su rival y tiene 25 segundos para hacerle reír. Si el móvil detecta una sonrisa, el gracioso gana 200 puntos; si el rival aguanta serio, se los lleva él. Jugad con buena luz y la cara de frente.', how: [['📷', 'Apunta la cámara a la cara del rival'], ['🤡', '25 s para hacerle reír'], ['💡', 'Con buena luz y de frente']] },
     15: { kind: 'dib', min: 2, name: 'Adivina mi dibujo', rule: 'Por turnos, cada uno dibuja en su móvil una palabra secreta y el dibujo sale en la tele en directo. Los demás eligen qué es: acertar vale hasta 150 y fallar resta 50. Si nadie lo adivina, el dibujante pierde 100. Al final, el dibujo que más gente acertó y más rápido gana 150.', how: [['✏️', 'Dibuja la palabra secreta'], ['📺', 'Los demás la adivinan en la tele'], ['🏆', 'Premio al dibujo más claro']] },
+    16: { kind: 'img', min: 1, name: 'La Imagen Misteriosa', rule: 'Muy atentos a la pantalla: la imagen se va desvelando poco a poco. Son seis imágenes, las mismas para todos. Responde cuando la reconozcas: empieza valiendo 200 puntos y va bajando hasta 50. Solo hay un intento por imagen.', how: [['🖼️', 'La imagen se va desvelando'], ['👆', 'Pulsa A, B, C o D cuando la sepas'], ['⚡', 'Cuanto antes, más puntos']] },
     5: { kind: 'q', min: 1, name: 'La final', rule: 'Escalera de diez peldaños. Tus puntos te dan ventaja de salida y cada acierto te sube uno. Quien llegue arriba primero suma 300 puntos. El concurso lo gana quien tenga más puntos en total.', how: [['🪜', 'Escalera de 10 peldaños'], ['✅', 'Cada acierto, un peldaño'], ['🏆', 'Primero arriba: +300']] }
   },
   // Concurso por defecto: todos los retos en este orden (el karaoke, 6, está aparcado).
-  // kind: q = preguntas, voz = reto de voz (micrófono), mov = prueba de movimiento (sensores), cam = cámara, dib = dibujo.
+  // kind: q = preguntas, voz = reto de voz (micrófono), mov = prueba de movimiento (sensores), cam = cámara, dib = dibujo, img = imágenes.
   // min: concursantes necesarios; los de 3 se saltan solos cuando juegan 2.
-  DEFAULT_PLAN: [1, 10, 2, 11, 3, 8, 12, 4, 15, 14, 9, 13, 7, 5],
-  KINDS: { q: { name: 'Preguntas', ico: '❓' }, voz: { name: 'Voz', ico: '🎤' }, mov: { name: 'Movimiento', ico: '💃' }, cam: { name: 'Cámara', ico: '📷' }, dib: { name: 'Dibujo', ico: '✏️' } },
+  DEFAULT_PLAN: [1, 10, 2, 11, 3, 8, 16, 12, 4, 15, 14, 9, 13, 7, 5],
+  KINDS: { q: { name: 'Preguntas', ico: '❓' }, voz: { name: 'Voz', ico: '🎤' }, mov: { name: 'Movimiento', ico: '💃' }, cam: { name: 'Cámara', ico: '📷' }, dib: { name: 'Dibujo', ico: '✏️' }, img: { name: 'Imágenes', ico: '🖼️' } },
   // «Adivina mi dibujo»: colores y grosores del lápiz (el último color es la goma) y el trazo común
   // a la tele y al móvil. Los puntos van en coordenadas de 0 a 1000 como lista plana [x, y, x, y…].
   DIB: { colors: ['#1d1d35', '#ff3b30', '#2f6bff', '#1fae55', '#ffc400', '#8a5a2b', '#ff6fb1', '#ffffff'], widths: [7, 18, 42] },
