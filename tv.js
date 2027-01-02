@@ -620,9 +620,9 @@
     const l = levelFor(p); if (!l) return;
     const L = G.cur.levels[l];
     if (typeof choice !== 'number' || choice < 0 || choice >= L.options.length) return;
-    // Pasado el tiempo de su nivel aún puede responder mientras la pregunta siga abierta, pero ya sin puntos por rapidez.
     const now = Date.now(), inTime = typeof left === 'number' && left > 0;
-    p.answer = choice; p.answerAt = Math.min(now, inTime ? Math.max(G.cur.start, L.deadline - left) : now);
+    if (!inTime && now > L.deadline + ANSWER_GRACE) return;
+    p.answer = choice; p.answerAt = Math.min(now, inTime ? Math.max(G.cur.start, L.deadline - left) : L.deadline);
     A.sfx('answer');
     render(); sync(); checkAllDone();
   }
@@ -1654,7 +1654,7 @@
       if (l) {
         const L = G.cur.levels[l];
         v.q = { n: L.options.length, level: l, choice: p.answer,
-          remain: G.paused ? Math.max(0, L.deadline - G.cur.pausedAt) : Math.max(0, L.deadline - Date.now()), total: L.total, close: Math.max(0, remaining() - ANSWER_GRACE) };
+          remain: G.paused ? Math.max(0, L.deadline - G.cur.pausedAt) : Math.max(0, L.deadline - Date.now()), total: L.total };
         if (G.phase === 'reveal') { v.q.correct = L.correct; v.q.correctText = L.options[L.correct]; }
       }
     }
