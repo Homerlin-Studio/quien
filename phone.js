@@ -628,27 +628,54 @@
       const b = cv.getBoundingClientRect();
       return [Math.max(0, Math.min(1000, Math.round((e.clientX - b.left) / b.width * 1000))), Math.max(0, Math.min(1000, Math.round((e.clientY - b.top) / b.height * 1000)))];
     };
-    cv.addEventListener('pointerdown', (e) => {
-      if (!dibCan()) return;
-      e.preventDefault();
-      try { cv.setPointerCapture(e.pointerId); } catch (er) {}
+    // id: dedo (o puntero) que pinta. Si se apoya otro, manda el último y los movimientos del primero no se mezclan.
+    const start = (id, e) => {
       const s = { k: ++dib.k, c: dibTool.c, w: dibTool.w, p: pt(e), sent: 0 };
-      dib.strokes.push(s); dib.cur = s;
+      dib.strokes.push(s); dib.cur = s; dib.pid = id;
       QLS.dibStroke(cx, s, W, 0);
-    });
-    cv.addEventListener('pointermove', (e) => {
-      const s = dib && dib.cur;
-      if (!s || !dibCan()) return;
-      e.preventDefault();
-      const evs = e.getCoalescedEvents ? e.getCoalescedEvents() : [e], from = s.p.length;
-      (evs.length ? evs : [e]).forEach((ev) => {
+    };
+    const add = (evs) => {
+      const s = dib.cur, from = s.p.length;
+      evs.forEach((ev) => {
         const q = pt(ev), n = s.p.length;
         if (Math.abs(q[0] - s.p[n - 2]) + Math.abs(q[1] - s.p[n - 1]) >= 4) s.p.push(q[0], q[1]);
       });
       if (s.p.length > from) QLS.dibStroke(cx, s, W, from);
+    };
+    const end = (id) => {
+      if (!dib || !dib.cur || dib.pid !== id) return;
+      dib.cur = null; dibFlush();
+      if (repaintLater) { repaintLater = false; render(); }
+    };
+    cv.addEventListener('pointerdown', (e) => {
+      if (!dibCan()) return;
+      e.preventDefault();
+      try { cv.setPointerCapture(e.pointerId); } catch (er) {}
+      start('p' + e.pointerId, e);
     });
-    const end = () => { if (dib && dib.cur) { dib.cur = null; dibFlush(); } };
-    cv.addEventListener('pointerup', end); cv.addEventListener('pointercancel', end); cv.addEventListener('pointerleave', end);
+    cv.addEventListener('pointermove', (e) => {
+      if (!dibCan() || !dib.cur || dib.pid !== 'p' + e.pointerId) return;
+      e.preventDefault();
+      const evs = e.getCoalescedEvents ? e.getCoalescedEvents() : [];
+      add(evs.length ? evs : [e]);
+    });
+    cv.addEventListener('pointerup', (e) => end('p' + e.pointerId)); cv.addEventListener('pointerleave', (e) => end('p' + e.pointerId));
+    // Si el móvil corta los avisos de puntero con el dedo aún apoyado, el trazo sigue con los táctiles.
+    cv.addEventListener('pointercancel', (e) => { if (e.pointerType === 'touch' && dib && dib.cur && dib.pid === 'p' + e.pointerId) dib.pid = 't?'; else end('p' + e.pointerId); });
+    // Segunda vía: hay móviles donde el lienzo no recibía los avisos de puntero y no pintaba nada.
+    cv.addEventListener('touchstart', (e) => {
+      if (!dibCan()) return;
+      e.preventDefault();
+      if (noPtr(e)) { const t = e.changedTouches[0]; start('t' + t.identifier, t); }
+    }, { passive: false });
+    cv.addEventListener('touchmove', (e) => {
+      if (!dibCan() || !dib.cur || dib.pid[0] !== 't') return;
+      e.preventDefault();
+      const t = [...e.changedTouches].find((x) => dib.pid === 't?' || dib.pid === 't' + x.identifier);
+      if (t) { dib.pid = 't' + t.identifier; add([t]); }
+    }, { passive: false });
+    const tEnd = (e) => { for (const t of e.changedTouches) end('t' + t.identifier); if (dib && dib.pid === 't?') end('t?'); };
+    cv.addEventListener('touchend', tEnd); cv.addEventListener('touchcancel', tEnd);
   }
   function dibUndo() {
     if (!dibCan() || !dib.strokes.length) return;
@@ -1010,6 +1037,8 @@
     if (S.paused) body += '<div class="pausebox">Partida en pausa</div>';
     const html = '<main class="ph-wrap' + (bare ? ' bare' : '') + '">' + statusBanner() + (bare ? '' : head()) + body + hostBar() + '</main>';
     if (html !== lastHtml) {
+      // Con un trazo a medias no se cambia el lienzo bajo el dedo.
+      if (dibCan() && dib.cur && document.getElementById('dcv')) { repaintLater = true; return; }
       // Con el dedo encima de un botón no se repinta: si el botón desaparece bajo el dedo, la tablet anula el toque.
       if (touchAt && Date.now() - touchAt < 1500) {
         repaintLater = true;
@@ -1037,11 +1066,18 @@
   setInterval(() => { if (S && timeUp()) { if (!upFor) { upFor = 1; render(); } } else upFor = 0; }, 100);
   // Registro de pruebas: cada toque durante un reto de responder, aunque caiga fuera de un botón o esté apagado.
   const LOGGED = ['question', 'vote', 'duelBet', 'humPlay', 'dibPlay', 'buzz', 'buzzAnswer'];
-  document.addEventListener('pointerdown', (e) => {
-    if (!S || !LOGGED.includes(S.phase) || (S.phase === 'question' && !S.q) || (S.dib && S.dib.isDrawer)) return;
-    const b = (document.elementFromPoint(e.clientX, e.clientY) || app).closest('button');
-    dg('toque', { fase: S.phase, b: b ? keyOf(b) : null, apagado: b ? b.disabled : null, left: deadline - Date.now() });
-  }, true);
+  function logTouch(x, y, via) {
+    if (!S || !LOGGED.includes(S.phase) || (S.phase === 'question' && !S.q)) return;
+    const el = document.elementFromPoint(x, y) || app, b = el.closest('button');
+    // Al dibujar solo interesa el primer trazo y los que llegan por la segunda vía.
+    if (S.dib && S.dib.isDrawer && dib && dib.strokes.length > 1 && via === 'puntero') return;
+    dg('toque', { fase: S.phase, via, b: b ? keyOf(b) : el.id || null, apagado: b ? b.disabled : null, left: deadline - Date.now() });
+  }
+  // ptrAt: último aviso de puntero. Si llega un toque sin él, el móvil no los está mandando.
+  let ptrAt = 0, ptrTs = 0;
+  const noPtr = (e) => Date.now() - ptrAt > 80 && Math.abs(e.timeStamp - ptrTs) > 80;
+  document.addEventListener('pointerdown', (e) => { ptrAt = Date.now(); ptrTs = e.timeStamp; logTouch(e.clientX, e.clientY, 'puntero'); }, true);
+  document.addEventListener('touchstart', (e) => { const t = e.changedTouches[0]; if (noPtr(e)) logTouch(t.clientX, t.clientY, 'táctil'); }, { capture: true, passive: true });
 
 
   app.addEventListener('pointerdown', (e) => { if (e.target.closest('button')) touchAt = Date.now(); }, true);
@@ -1061,11 +1097,19 @@
     fastKey = keyOf(b); fastAt = Date.now();
     act(b);
   });
+  // Si el móvil no manda el aviso de puntero, se atiende el táctil: la respuesta no depende solo del «click».
+  app.addEventListener('touchstart', (e) => {
+    const b = e.target.closest(FAST);
+    if (!b || b.disabled || !noPtr(e)) return;
+    touchAt = Date.now(); fastKey = keyOf(b); fastAt = Date.now();
+    act(b);
+  }, { passive: true });
+  document.addEventListener('touchend', touchEnd, true);
   app.addEventListener('contextmenu', (e) => { if (e.target.closest(FAST + ',' + TAP)) e.preventDefault(); });
   function keyOf(b) { return Object.keys(b.dataset).map((k) => k + b.dataset[k]).join(); }
   // Votos, apuestas y elecciones responden al levantar el dedo. El «click» del navegador se anula si el dedo
   // tiembla o se queda apoyado un momento: el botón se hundía y a la tele no le llegaba nada.
-  const TAP = '[data-vote],[data-on],[data-amt],[data-bet],[data-rival],[data-cat],[data-cell],[data-swap],[data-back]';
+  const TAP = '[data-vote],[data-on],[data-amt],[data-bet],[data-rival],[data-cat],[data-cell],[data-swap],[data-back],[data-dibc],[data-dibw],[data-dibundo],[data-dibclear]';
   // Se mira con eventos táctiles: los de puntero se cancelan en cuanto el navegador cree que se quiere desplazar.
   let down = null, tapAt = 0;
   app.addEventListener('touchstart', (e) => {

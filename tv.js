@@ -1501,6 +1501,7 @@
     if (dp && Db.strokes.length) Db.gallery.push({ id: dp.id, word: Db.word, strokes: Db.strokes.slice(), ok: n, t: okT.length ? okT.reduce((a, b) => a + b, 0) / okT.length : 0 });
     Db.last = { res, n, pen };
     G.anyRight = n > 0;
+    if (dp) diag('tele', 'dibujo', { quien: dp.name, trazos: Db.strokes.length, puntos: Db.npts / 2 });
     setPhase('dibReveal', 7500, dibNext);
   }
   // Premio al dibujo más claro, elegido por el propio juego (sin votos, para que nadie pueda hacer trampa):
