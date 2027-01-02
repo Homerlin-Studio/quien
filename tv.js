@@ -227,7 +227,6 @@
     else if (m.t === 'micReady') micReady(p, m.ok);
     else if (m.t === 'cue') cueAsk(p);
     else if (m.t === 'hum') onHum(p, m.c);
-    else if (m.t === 'humSwap') humSwap(p);
     else if (m.t === 'ecoScore') ecoScore(p, m);
     else if (m.t === 'ecoNote') ecoNote(p, m);
     else if (m.t === 'notaLive') { const N = G.nota; if (N && G.phase === 'notaSing' && m.take === N.take && p.id === N.cur) N.live[p.id] = { secs: +m.secs || 0, on: !!m.on }; }
@@ -1046,14 +1045,8 @@
     G.hum = { order: ids, late: [], i: -1, used: [], hummer: null, song: null, opts: [], correct: 0, answers: {}, last: null };
     humNext();
   }
-  const HUM_SWAPS = 3;
-  // Las canciones se ajustan al más pequeño de la partida: así quien adivina también las conoce.
-  // Grupos en hums.js. Solo quien juega en infantil tararea canciones de cuna y corro.
-  function humPool(level) {
-    const has = (l) => online().some((p) => p.level === l);
-    const g = level === 'i' ? 'kd' : has('i') ? 'd' : has('m') ? 'df' : 'a';
-    return QLS_HUMS.filter((s) => g.includes(s.g));
-  }
+  // Manda quien tararea, que es quien tiene que saberse la canción: infantil y medio comparten lista; los expertos, la suya.
+  const humPool = (level) => QLS_HUMS.filter((s) => s.g === (level === 'e' ? 'a' : 'k'));
   // Elige canción para quien tararea: primero las que no han salido; si han salido todas, las más antiguas.
   function humDeal(p) {
     const H = G.hum, pool = humPool(p.level);
@@ -1071,14 +1064,6 @@
     H.correct = H.opts.indexOf(song.id);
     H.song = song.id;
   }
-  // «No la conozco»: infantil y medio pueden cambiar de canción antes de empezar.
-  function humSwap(p) {
-    const H = G.hum;
-    if (!H || G.phase !== 'humPrep' || G.paused || p.id !== H.hummer || H.swaps < 1) return;
-    H.swaps--;
-    humDeal(p);
-    setPhase('humPrep', 9000, humGo);
-  }
   function humNext() {
     const H = G.hum;
     H.i++;
@@ -1090,7 +1075,7 @@
       if (!H.late.includes(p.id)) { H.late.push(p.id); H.order.splice(H.i, 1); H.order.push(p.id); H.i--; }
       return humNext();
     }
-    Object.assign(H, { hummer: p.id, answers: {}, last: null, swaps: p.level === 'e' ? 0 : HUM_SWAPS });
+    Object.assign(H, { hummer: p.id, answers: {}, last: null });
     humDeal(p);
     setPhase('humPrep', 9000, humGo);
   }
@@ -1632,7 +1617,6 @@
       const isH = p.id === H.hummer, sg = QLS_HUMS[H.song];
       v.hum = { hummer: mini(byId(H.hummer)), isHummer: isH, remain: remaining(), n: H.opts.length, answer: H.answers[p.id] ? H.answers[p.id].c : null };
       if (isH && G.phase !== 'humReveal') v.hum.song = { t: sg.t, a: sg.a };
-      if (isH && G.phase === 'humPrep') v.hum.swaps = H.swaps;
       if (G.phase === 'humReveal' && H.last) Object.assign(v.hum, { correct: H.correct, correctText: sg.t, mine: H.last.res[p.id], hum: H.last.hum, nOk: H.last.n });
     }
     const E = G.eco;

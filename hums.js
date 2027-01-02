@@ -1,75 +1,8 @@
 // Canciones para «Tararéalo». El juego solo muestra el título y el intérprete:
 // la música la pone el jugador tarareando, sin letra.
-// g: 'k' = infantiles; 'd' = las conocen todos los niños (cine, dibujos, Navidad);
-//    'f' = desde nivel medio; 'a' = para todos los públicos (solo adultos en la partida).
+// g: 'k' = cuando tararea alguien de infantil o medio; 'a' = cuando tararea un experto.
 (function () {
   const K = [
-    ['Cumpleaños feliz', 'Popular'],
-    ['Los pollitos dicen', 'Popular'],
-    ['Un elefante se balanceaba', 'Popular'],
-    ['Debajo de un botón', 'Popular'],
-    ['Estrellita, ¿dónde estás?', 'Popular'],
-    ['Cucú cantaba la rana', 'Popular'],
-    ['Susanita tiene un ratón', 'Popular'],
-    ['La vaca Lola', 'Popular'],
-    ['Soy una taza', 'Cantajuego'],
-    ['El patio de mi casa', 'Popular'],
-    ['Arroz con leche', 'Popular'],
-    ['Hola, don Pepito', 'Los Payasos de la Tele'],
-    ['La gallina Turuleca', 'Los Payasos de la Tele'],
-    ['Pin Pon es un muñeco', 'Popular'],
-    ['Cinco lobitos', 'Popular'],
-    ['Tengo una muñeca vestida de azul', 'Popular'],
-    ['El cocherito leré', 'Popular'],
-    ['Vamos a contar mentiras', 'Popular'],
-    ['Que llueva, que llueva', 'Popular'],
-    ['Un barquito chiquitito', 'Popular'],
-    ['Las ruedas del autobús', 'Popular'],
-    ['En la granja de mi tío', 'Popular'],
-    ['Al corro de la patata', 'Popular'],
-    ['Estaba el señor don Gato', 'Popular'],
-    ['A mi burro, a mi burro', 'Popular'],
-    ['Mi barba tiene tres pelos', 'Popular'],
-    ['Si eres feliz y lo sabes', 'Popular'],
-    ['Veo, veo', 'Teresa Rabal'],
-    ['Chuchuwa', 'Cantajuego'],
-    ['Tengo una vaca lechera', 'Popular']
-  ];
-  const D = [
-    ['Baby Shark', 'Pinkfong'],
-    ['Libre soy', 'Frozen'],
-    ['Hakuna Matata', 'El rey león'],
-    ['Bajo el mar', 'La sirenita'],
-    ['Hay un amigo en mí', 'Toy Story'],
-    ['No se habla de Bruno', 'Encanto'],
-    ['Recuérdame', 'Coco'],
-    ['Un poco loco', 'Coco'],
-    ['Qué hay más allá', 'Vaiana'],
-    ['De nada', 'Vaiana'],
-    ['¿Y si hacemos un muñeco?', 'Frozen'],
-    ['Busca lo más vital', 'El libro de la selva'],
-    ['Supercalifragilístico', 'Mary Poppins'],
-    ['La Patrulla Canina', 'Dibujos animados'],
-    ['Peppa Pig', 'Dibujos animados'],
-    ['Bob Esponja', 'Dibujos animados'],
-    ['Pocoyó', 'Dibujos animados'],
-    ['Bluey', 'Dibujos animados'],
-    ['Doraemon', 'Dibujos animados'],
-    ['La casa de Mickey Mouse', 'Dibujos animados'],
-    ['Super Mario Bros.', 'Videojuego'],
-    ['Jingle Bells', 'Villancico'],
-    ['Los peces en el río', 'Villancico popular'],
-    ['Campana sobre campana', 'Villancico popular'],
-    ['El tamborilero', 'Villancico'],
-    ['Arre, borriquito', 'Villancico popular'],
-    ['Feliz Navidad', 'José Feliciano'],
-    ['Macarena', 'Los del Río'],
-    ['Waka Waka', 'Shakira'],
-    ['Aserejé', 'Las Ketchup'],
-    ['Himno de España', 'Himno'],
-    ['We Will Rock You', 'Queen']
-  ];
-  const F = [
     ['Golden', 'Las guerreras k-pop'],
     ['Soda Pop', 'Las guerreras k-pop'],
     ['APT.', 'Rosé y Bruno Mars'],
@@ -207,6 +140,6 @@
     ['Clandestino', 'Manu Chao']
   ];
   const list = [];
-  [['k', K], ['d', D], ['f', F], ['a', A]].forEach(([g, L]) => L.forEach(([t, a]) => list.push({ t, a, g, id: list.length })));
+  [['k', K], ['a', A]].forEach(([g, L]) => L.forEach(([t, a]) => list.push({ t, a, g, id: list.length })));
   window.QLS_HUMS = list;
 })();
