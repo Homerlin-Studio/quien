@@ -1045,8 +1045,25 @@
     G.hum = { order: ids, late: [], i: -1, used: [], hummer: null, song: null, opts: [], correct: 0, answers: {}, last: null };
     humNext();
   }
-  // Los niños tararean canciones infantiles; el resto, éxitos para todos los públicos.
-  const humPool = (level) => QLS_HUMS.filter((s) => s.g === (level === 'i' ? 'k' : 'a'));
+  // Manda quien tararea, que es quien tiene que saberse la canción: infantil y medio comparten lista; los expertos, la suya.
+  const humPool = (level) => QLS_HUMS.filter((s) => s.g === (level === 'e' ? 'a' : 'k'));
+  // Elige canción para quien tararea: primero las que no han salido; si han salido todas, las más antiguas.
+  function humDeal(p) {
+    const H = G.hum, pool = humPool(p.level);
+    let h = [];
+    try { h = JSON.parse(localStorage.getItem('qls-hummed2') || '[]'); } catch (e) {}
+    const free = pool.filter((s) => !H.used.includes(s.t));
+    const from = free.length ? free : pool;
+    let cand = from.filter((s) => !h.includes(s.t));
+    if (!cand.length) cand = from.slice().sort((a, b) => h.indexOf(a.t) - h.indexOf(b.t)).slice(0, 8);
+    const song = cand[Math.floor(Math.random() * cand.length)];
+    H.used.push(song.t); h = h.filter((t) => t !== song.t).concat(song.t);
+    try { localStorage.setItem('qls-hummed2', JSON.stringify(h.slice(-250))); } catch (e) {}
+    const others = shuffle(pool.filter((s) => s.id !== song.id)).slice(0, 3);
+    H.opts = shuffle([song].concat(others)).map((s) => s.id);
+    H.correct = H.opts.indexOf(song.id);
+    H.song = song.id;
+  }
   function humNext() {
     const H = G.hum;
     H.i++;
@@ -1058,19 +1075,8 @@
       if (!H.late.includes(p.id)) { H.late.push(p.id); H.order.splice(H.i, 1); H.order.push(p.id); H.i--; }
       return humNext();
     }
-    let h = [];
-    try { h = JSON.parse(localStorage.getItem('qls-hummed') || '[]'); } catch (e) {}
-    const pool = humPool(p.level);
-    let cand = pool.filter((s) => !H.used.includes(s.id) && !h.includes(s.id));
-    if (!cand.length) cand = pool.filter((s) => !H.used.includes(s.id));
-    if (!cand.length) cand = pool;
-    const song = cand[Math.floor(Math.random() * cand.length)];
-    H.used.push(song.id); h.push(song.id);
-    try { localStorage.setItem('qls-hummed', JSON.stringify(h.slice(-70))); } catch (e) {}
-    const others = shuffle(pool.filter((s) => s.id !== song.id)).slice(0, 3);
-    H.opts = shuffle([song].concat(others)).map((s) => s.id);
-    H.correct = H.opts.indexOf(song.id);
-    Object.assign(H, { hummer: p.id, song: song.id, answers: {}, last: null });
+    Object.assign(H, { hummer: p.id, answers: {}, last: null });
+    humDeal(p);
     setPhase('humPrep', 9000, humGo);
   }
   function humGo() { setPhase('humPlay', HUM_MS, humReveal); }

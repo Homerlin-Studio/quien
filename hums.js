@@ -1,36 +1,53 @@
 // Canciones para «Tararéalo». El juego solo muestra el título y el intérprete:
 // la música la pone el jugador tarareando, sin letra.
-// g: 'k' = las conocen los niños; 'a' = para todos los públicos.
+// g: 'k' = cuando tararea alguien de infantil o medio; 'a' = cuando tararea un experto.
 (function () {
   const K = [
-    ['Cumpleaños feliz', 'Popular'],
-    ['Los pollitos dicen', 'Popular'],
-    ['Un elefante se balanceaba', 'Popular'],
-    ['Debajo de un botón', 'Popular'],
-    ['Los peces en el río', 'Villancico popular'],
-    ['Campana sobre campana', 'Villancico popular'],
-    ['Jingle Bells', 'Villancico'],
-    ['Estrellita, ¿dónde estás?', 'Popular'],
-    ['Cucú cantaba la rana', 'Popular'],
-    ['Susanita tiene un ratón', 'Popular'],
-    ['La vaca Lola', 'Popular'],
-    ['Soy una taza', 'Cantajuego'],
-    ['En el patio de mi casa', 'Popular'],
-    ['Arroz con leche', 'Popular'],
-    ['Hola, don Pepito', 'Los Payasos de la Tele'],
-    ['Libre soy', 'Frozen'],
-    ['Hakuna Matata', 'El rey león'],
-    ['Bajo el mar', 'La sirenita'],
-    ['Hay un amigo en mí', 'Toy Story'],
-    ['No se habla de Bruno', 'Encanto'],
-    ['Baby Shark', 'Pinkfong'],
-    ['La gallina Turuleca', 'Popular'],
-    ['Feliz Navidad', 'José Feliciano'],
-    ['Macarena', 'Los del Río'],
-    ['Waka Waka', 'Shakira'],
-    ['Aserejé', 'Las Ketchup'],
-    ['Cántame', 'Pocoyó'],
-    ['Pin Pon es un muñeco', 'Popular']
+    ['Golden', 'Las guerreras k-pop'],
+    ['Soda Pop', 'Las guerreras k-pop'],
+    ['APT.', 'Rosé y Bruno Mars'],
+    ['Potra salvaje', 'Isabel Aaiún'],
+    ['Dance Monkey', 'Tones and I'],
+    ['Gangnam Style', 'PSY'],
+    ['Despacito', 'Luis Fonsi'],
+    ['Shape of You', 'Ed Sheeran'],
+    ['Happy', 'Pharrell Williams'],
+    ['Can’t Stop the Feeling!', 'Justin Timberlake'],
+    ['Flowers', 'Miley Cyrus'],
+    ['Believer', 'Imagine Dragons'],
+    ['Thunder', 'Imagine Dragons'],
+    ['Blinding Lights', 'The Weeknd'],
+    ['Bad Guy', 'Billie Eilish'],
+    ['SloMo', 'Chanel'],
+    ['We Are the Champions', 'Queen'],
+    ['Seven Nation Army (lo, lo, lo del fútbol)', 'The White Stripes'],
+    ['Himno de la Champions', 'Fútbol'],
+    ['Mucho más allá', 'Frozen 2'],
+    ['El ciclo de la vida', 'El rey león'],
+    ['Un mundo ideal', 'Aladdín'],
+    ['La familia Madrigal', 'Encanto'],
+    ['Harry Potter', 'Tema de la película'],
+    ['Star Wars', 'Tema de la película'],
+    ['La marcha imperial (Darth Vader)', 'Star Wars'],
+    ['Piratas del Caribe', 'Tema de la película'],
+    ['Misión imposible', 'Tema de la película'],
+    ['La Pantera Rosa', 'Tema de la película'],
+    ['Los Cazafantasmas', 'Tema de la película'],
+    ['Los Simpson', 'Serie'],
+    ['La familia Addams', 'Serie'],
+    ['Pokémon', 'Dibujos animados'],
+    ['Dragon Ball', 'Dibujos animados'],
+    ['Tetris', 'Videojuego'],
+    ['Himno de la alegría', 'Beethoven'],
+    ['Para Elisa', 'Beethoven'],
+    ['Marcha nupcial', 'Mendelssohn'],
+    ['La cucaracha', 'Popular'],
+    ['La Bamba', 'Ritchie Valens'],
+    ['Paquito el chocolatero', 'Popular (pasodoble)'],
+    ['Y.M.C.A.', 'Village People'],
+    ['Barbie Girl', 'Aqua'],
+    ['Bella ciao', 'Popular'],
+    ['All I Want for Christmas Is You', 'Mariah Carey']
   ];
   const A = [
     ['Despacito', 'Luis Fonsi'],
@@ -122,7 +139,7 @@
     ['Rayando el sol', 'Maná'],
     ['Clandestino', 'Manu Chao']
   ];
-  const list = K.map(([t, a]) => ({ t, a, g: 'k' })).concat(A.map(([t, a]) => ({ t, a, g: 'a' })));
-  list.forEach((s, i) => { s.id = i; });
+  const list = [];
+  [['k', K], ['a', A]].forEach(([g, L]) => L.forEach(([t, a]) => list.push({ t, a, g, id: list.length })));
   window.QLS_HUMS = list;
 })();
