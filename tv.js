@@ -884,9 +884,20 @@
 
   // ---------- Las estatuas ----------
   // El móvil envía cada 0,1 s cuánto se ha movido (aceleración sin gravedad, en m/s²).
-  const DANCE_T = 1.2, FREEZE_T = 1.6, IDLE_WARN = 2000, IDLE_OUT = 3000, FREEZE_HOLD = 3000;
+  const DANCE_T = 1.2, IDLE_WARN = 2000, IDLE_OUT = 3000, FREEZE_HOLD = 3000;
+  // Con la música parada hay un margen para frenar en el que el sensor no cuenta. Después elimina un movimiento
+  // sostenido (dos avisos por encima de FREEZE_T en medio segundo) o un tirón claro (FREEZE_HARD): un temblor suelto no.
+  const FREEZE_T = 2.2, FREEZE_HARD = 5, FREEZE_PAIR = 500, MARGIN_MAX = 2000, MARGIN_MIN = 1400;
+  // Duración de la música: corta, media o larga, sin repetir el mismo tramo dos veces seguidas.
+  const DANCE_LEN = [[3000, 5000], [6500, 9000], [11000, 15000]];
+  function danceMs(S) {
+    const opts = DANCE_LEN.map((_, i) => i).filter((i) => i !== S.len);
+    S.len = opts[Math.floor(Math.random() * opts.length)];
+    const [a, b] = DANCE_LEN[S.len];
+    return a + Math.random() * (b - a);
+  }
   function statStart(ready) {
-    G.stat = { alive: ready.slice(), out: [], stop: 0, margin: 1000, freezeAt: 0, lastMove: {}, warned: {}, pend: [], flash: null, winners: [], bonus: 0, why: {} };
+    G.stat = { alive: ready.slice(), out: [], stop: 0, len: -1, margin: MARGIN_MAX, hot: {}, peak: {}, lastMove: {}, warned: {}, pend: [], flash: null, winners: [], bonus: 0, why: {} };
     online().forEach((p) => { if (!ready.includes(p.id)) { G.stat.out.push(p.id); G.stat.why[p.id] = 'sin sensor'; } });
     // Cuenta atrás 3, 2, 1 antes del primer baile para que todos estén atentos.
     G.stat.count = 3;
@@ -901,11 +912,11 @@
     const now = Date.now();
     S.alive.forEach((id) => { S.lastMove[id] = now; S.warned[id] = false; });
     S.pend = [];
-    setPhase('statDance', 4000 + Math.random() * 5000, statFreeze);
+    setPhase('statDance', danceMs(S), statFreeze);
   }
   function statFreeze() {
     const S = G.stat;
-    S.stop++; S.freezeAt = Date.now(); S.margin = Math.max(600, 1000 - 100 * (S.stop - 1)); S.pend = [];
+    S.stop++; S.margin = Math.max(MARGIN_MIN, MARGIN_MAX - 100 * (S.stop - 1)); S.pend = []; S.hot = {}; S.peak = {};
     setPhase('statFreeze', S.margin + FREEZE_HOLD, statJudge);
   }
   function statMotion(p, v) {
@@ -913,7 +924,12 @@
     if (!S || G.paused || !S.alive.includes(p.id)) return;
     const now = Date.now();
     if (G.phase === 'statDance' && v > DANCE_T) { S.lastMove[p.id] = now; S.warned[p.id] = false; }
-    if (G.phase === 'statFreeze' && now - S.freezeAt > S.margin && v > FREEZE_T && !S.pend.includes(p.id)) { S.pend.push(p.id); render(); }
+    // Se mide desde el final de la fase para que una pausa no se coma el margen.
+    if (G.phase !== 'statFreeze' || G.phaseEnd - now > FREEZE_HOLD) return;
+    S.peak[p.id] = Math.max(S.peak[p.id] || 0, v);
+    if (v <= FREEZE_T || S.pend.includes(p.id)) return;
+    if (v > FREEZE_HARD || now - (S.hot[p.id] || 0) <= FREEZE_PAIR) { S.pend.push(p.id); render(); }
+    S.hot[p.id] = now;
   }
   function statOut(ids, why) {
     const S = G.stat;
@@ -935,6 +951,7 @@
   }
   function statJudge() {
     const S = G.stat;
+    diag('tele', 'estatuas', { parada: S.stop, margen: S.margin, picos: S.alive.map((id) => (byId(id) || {}).name + ': ' + (S.peak[id] || 0)), movidos: S.pend.length });
     let moved = S.pend.filter((id) => S.alive.includes(id));
     if (moved.length && moved.length >= S.alive.length && !soloTest()) { S.lastAllMoved = true; moved = []; } else S.lastAllMoved = false;
     statOut(moved, 'se movió');
