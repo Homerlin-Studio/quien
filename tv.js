@@ -703,7 +703,10 @@
     if (bettors.length) setPhase('duelBet', 15000, duelQuestion);
     else setPhase('duelBet', 5000, duelQuestion);
   }
-  function duelQuestion() { const D = G.duel; prepare(deck.take(D.cat), [D.challenger, D.rival]); askQuestion(); }
+  function duelQuestion() { const D = G.duel;
+    const miss = online().filter((p) => p.id !== D.challenger && p.id !== D.rival && !D.bets[p.id]).map((p) => p.name);
+    if (miss.length) diag('tele', 'sinApuesta', { quien: miss });
+    prepare(deck.take(D.cat), [D.challenger, D.rival]); askQuestion(); }
   function duelResult() {
     const D = G.duel, a = D.stats[D.challenger], b = D.stats[D.rival];
     let win = null;
