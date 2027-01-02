@@ -209,7 +209,7 @@
         if (G.ladder && G.ladder[p.id] == null) G.ladder[p.id] = 0;
         A.sfx('join');
       }
-      diag(pdev(p), 'entra', { phase: G.phase });
+      diag(pdev(p), 'entra', { phase: G.phase, nivel: p.level });
       render(); sync(); return;
     }
     const p = byCid(cid);
@@ -620,9 +620,9 @@
     const l = levelFor(p); if (!l) return;
     const L = G.cur.levels[l];
     if (typeof choice !== 'number' || choice < 0 || choice >= L.options.length) return;
+    // Pasado el tiempo de su nivel aún puede responder mientras la pregunta siga abierta, pero ya sin puntos por rapidez.
     const now = Date.now(), inTime = typeof left === 'number' && left > 0;
-    if (!inTime && now > L.deadline + ANSWER_GRACE) return;
-    p.answer = choice; p.answerAt = Math.min(now, inTime ? Math.max(G.cur.start, L.deadline - left) : L.deadline);
+    p.answer = choice; p.answerAt = Math.min(now, inTime ? Math.max(G.cur.start, L.deadline - left) : now);
     A.sfx('answer');
     render(); sync(); checkAllDone();
   }
@@ -645,6 +645,8 @@
   }
 
   function endQuestion() {
+    const miss = G.players.filter((p) => levelFor(p) && p.answer === null).map((p) => p.name + ' (' + p.level + (p.online ? '' : ', sin conexión') + ')');
+    if (miss.length) diag('tele', 'sinRespuesta', { quien: miss, nivel: Object.keys(G.cur.levels).join('') });
     const r = G.round, right = new Set();
     for (const p of G.players) {
       const l = levelFor(p);
@@ -1635,7 +1637,7 @@
       if (l) {
         const L = G.cur.levels[l];
         v.q = { n: L.options.length, level: l, choice: p.answer,
-          remain: G.paused ? Math.max(0, L.deadline - G.cur.pausedAt) : Math.max(0, L.deadline - Date.now()), total: L.total };
+          remain: G.paused ? Math.max(0, L.deadline - G.cur.pausedAt) : Math.max(0, L.deadline - Date.now()), total: L.total, close: Math.max(0, remaining() - ANSWER_GRACE) };
         if (G.phase === 'reveal') { v.q.correct = L.correct; v.q.correctText = L.options[L.correct]; }
       }
     }

@@ -46,6 +46,7 @@
   // Pulsación de juego (respuesta, voto, pulsador…): se enciende al tocar y queda como «Enviando…» hasta que la tele
   // la da por buena. Lleva la pantalla en la que se hizo (pk) para que, si llega tarde, no cuente en la siguiente.
   let tap = null; // { pk, c, acked }
+  let closeAt = 0;
   const tapped = () => (tap && S && tap.pk === S.pk ? tap.c : null);
   function press(m, c) {
     if (!S || S.pk == null) { sure(m); return; }
@@ -53,7 +54,8 @@
     sure(Object.assign({ pk: S.pk }, m), (ok) => { if (ok) mine.acked = true; else if (tap === mine) untap(); }, 25000);
   }
   function untap() { tap = null; lastHtml = ''; render(); }
-  const timeUp = () => S.phase === 'question' && !!S.q && !S.paused && Date.now() >= deadline;
+  const timeUp = () => S.phase === 'question' && !!S.q && !S.paused && Date.now() >= closeAt; // la pregunta se cierra para todos
+  const noBonus = () => S.phase === 'question' && !!S.q && !S.paused && Date.now() >= deadline; // solo se acabó el tiempo de su nivel
 
   // ---------- Selfie ----------
   // Abre la cámara frontal (o la galería), recorta al centro y lo reduce a 160x160 en JPEG (~8 KB).
@@ -554,7 +556,7 @@
           setTimeout(() => { if (S && S.phase === 'final') { const i = S.ranking.findIndex((p) => p.id === S.me.id); if (i >= 0 && i < 3) buzz([120, 60, 120, 60, 300]); lastHtml = ''; render(); } }, 7450);
         }
         if (!prev || prev.phase !== S.phase) { pickRival = null; betOn = null; }
-        if (S.q && S.phase === 'question') { deadline = Date.now() + S.q.remain; total = S.q.total; }
+        if (S.q && S.phase === 'question') { deadline = Date.now() + S.q.remain; total = S.q.total; closeAt = S.q.close == null ? deadline : Date.now() + S.q.close; }
         else if (S.vote) { deadline = Date.now() + S.vote.remain; total = 15000; }
         else if (S.duel && (S.phase === 'duelPick' || S.phase === 'duelBet')) { deadline = Date.now() + S.duel.remain; total = S.phase === 'duelPick' ? 25000 : 15000; }
         else if (S.board && (S.phase === 'boardPick' || S.phase === 'swapPick')) { deadline = Date.now() + S.board.remain; total = S.phase === 'boardPick' ? 20000 : 15000; }
@@ -791,7 +793,7 @@
         body = '<section class="pad" style="--lc:' + lv.color + '"><div class="pad-head"><span class="lvl">Tu panel: ' + lv.name + '</span>' + tbar + '</div>' +
           '<div class="pad-grid n' + q.n + '">' + Array.from({ length: q.n }, (_, i) =>
             '<button class="pad-btn' + (done && sel === i ? ' on' : '') + (up || (done && sel !== i) ? ' off' : '') + '" data-ans="' + i + '" style="--oc:' + OPT_COLORS[i] + '"' + (done || up || S.paused ? ' disabled' : '') + '>' + LETTERS[i] + '</button>').join('') +
-          '</div>' + (done || up ? '<p class="sent">' + (got ? 'Respuesta enviada' : done ? 'Enviando…' : 'Se acabó tu tiempo') + '</p>' : '') + '</section>';
+          '</div>' + (done || up || noBonus() ? '<p class="sent">' + (got ? 'Respuesta enviada' : done ? 'Enviando…' : up ? 'Se acabó el tiempo' : '¡Aún puedes responder!') + '</p>' : '') + '</section>';
       }
     } else if (ph === 'reveal') {
       const r = S.result || {};
@@ -1033,7 +1035,19 @@
   setInterval(paintBar, 150);
   // Al acabar su tiempo se apagan los botones: antes seguían encendiéndose y la tele ya no contaba la respuesta.
   let upFor = 0;
-  setInterval(() => { if (S && timeUp()) { if (!upFor) { upFor = 1; render(); } } else upFor = 0; }, 100);
+  setInterval(() => {
+    if (!S) return;
+    const k = timeUp() ? 2 : noBonus() ? 1 : 0;
+    if (k !== upFor) { upFor = k; if (k) render(); }
+    // Eligió a quién apostar pero no llegó a pulsar «Apostar»: la apuesta se manda sola antes de cerrar.
+    if (S.phase === 'duelBet' && betOn && !S.paused && S.duel && !S.duel.bet && !S.duel.isDuelist && deadline - Date.now() < 1200) { sure({ t: 'bet', on: betOn, amt: betAmt }); betOn = null; }
+  }, 100);
+  // Registro de pruebas: cada toque sobre una respuesta, aunque el botón esté apagado.
+  document.addEventListener('pointerdown', (e) => {
+    if (!S || !S.q || S.phase !== 'question') return;
+    const b = (document.elementFromPoint(e.clientX, e.clientY) || app).closest('.pad-btn');
+    if (b) dg('toque', { c: Number(b.dataset.ans), apagado: b.disabled, left: deadline - Date.now(), cierre: closeAt - Date.now() });
+  }, true);
 
 
   app.addEventListener('pointerdown', (e) => { if (e.target.closest('button')) touchAt = Date.now(); }, true);
